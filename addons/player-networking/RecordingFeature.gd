@@ -11,8 +11,13 @@ var opusoptimizeforvoice_default = true
 
 func _ready():
 	#$TwoVoipMic.set_voxthreshhold(event.position.x/$VoxThreshold.size.x)
-	$TwoVoipMic.init_voip_mic(false, $MicOn, get_node("../HBoxDevices/OptionInputDevice"), $PTT, $Vox, $Denoise, $VoxThreshold.material)
-	$TwoVoipMic.set_opus_values(opussamplerate_default, opusframedurationms_default, 2, opusbitrate_default, opuscomplexity_default, opusoptimizeforvoice_default)
+	$TwoVoipMic.init_voip_mic(false, $MicOn, get_node("../HBoxDevices/OptionInputDevice"), $PTT, $Vox, $VoxThreshold.material)
+	# TwoVoIP's denoising and applied AGC operate on mono audio.
+	# Keep the old stereo mode when the demo's Denoise option is disabled.
+	var channels = (1 if $Denoise.button_pressed else 2)
+	var denoiser_mode = (TwovoipOpusEncoder.DENOISER_RNNOISE if channels == 1 else TwovoipOpusEncoder.DENOISER_DISABLED)
+	var agc_mode = (TwovoipOpusEncoder.AGC_APPLIED if channels == 1 else TwovoipOpusEncoder.AGC_DISABLED)
+	$TwoVoipMic.set_opus_values(opussamplerate_default, opusframedurationms_default, channels, opusbitrate_default, opuscomplexity_default, opusoptimizeforvoice_default, denoiser_mode, agc_mode)
 
 	var OptionOutputDevice = $"../HBoxDevices/OptionOutputDevice"
 	for d in AudioServer.get_output_device_list():
