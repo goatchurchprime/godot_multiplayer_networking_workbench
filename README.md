@@ -23,11 +23,43 @@ experimentation and debugging.
 
 ### Addons
 
-Addons that are missing can be downloaded from the **AssetLib** tab once you open the project, or predownloaded and managed by running `godot4 --headless --xr-mode off -s plug.gd update debug`
+The remaining managed addon can be downloaded from the **AssetLib** tab once
+you open the project, or installed with
+`godot4 --headless --xr-mode off -s plug.gd update debug`.
 
-* [mqtt-client](https://godotengine.org/asset-library/asset/1993) v1.2 is already included because it is very small and pure GDScript
+During development, MQTT and TwoVoIP are live sibling checkouts rather than
+gd-plug-managed copies:
 
-* [TwoVoip](https://godotengine.org/asset-library/asset/3169) recommended to use v5.0 which uses the new [AudioServer.get_input_frames()](https://docs.godotengine.org/en/stable/classes/class_audioserver.html#class-audioserver-method-get-input-frames) added in Godot V4.6.  It can be used on its own for testing from [two-voip-godot-4](https://github.com/goatchurchprime/two-voip-godot-4)
+```text
+audio_repositories/
+├── godot-mqtt/
+├── two-voip-godot-4/
+└── godot_multiplayer_networking_workbench/
+    └── addons/
+        ├── mqtt -> ../../godot-mqtt/addons/mqtt
+        └── twovoip -> ../../two-voip-godot-4/addons/twovoip
+```
+
+The symlinks are committed. After cloning the three repositories as siblings,
+verify them with:
+
+```sh
+test -e addons/mqtt/mqtt.tscn
+test -e addons/twovoip/twovoip.gdextension
+readlink -f addons/mqtt
+readlink -f addons/twovoip
+```
+
+The current MQTT baseline is branch `codex/simulated-broker-design`, commit
+`21e94568bd80a84b59f7b9e485e581736eacfe59`; this includes the simulated/LAN
+broker needed by the Workbench. TwoVoIP is co-developed on branch `v7` (tested
+here at `9cf759168844f5c1d6538658825e3cc79d2872ed`). These are intentionally live
+development dependencies: changes in either checkout are immediately visible
+to this project. Record and review compatibility changes in the repository that
+owns the affected contract.
+
+Do not add these two destinations to `plug.gd`; gd-plug may otherwise replace
+the symlinks. It continues to manage the remaining dependency:
 
 * [WebRTC plugin - Godot 4.1+](https://godotengine.org/asset-library/asset/2103) is required to implement the WebRTC protocol and 
 is also about 100Mb in size (because it has the implementation for all platforms).  
@@ -132,5 +164,3 @@ It's either operated by PTT (Push-to-talk) or VoX (Voice operated switch), so it
 
 The Remote Player needs a node called `AudioStreamPlayer` that the `PlayerFrameRemote` object pushes its audio packets to.  
 This can be type `AudioStreamPlayer3D` or `AudioStreamPlayer2D` (even though these don't inheret from the same type).
-
-

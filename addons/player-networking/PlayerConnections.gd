@@ -59,13 +59,29 @@ func _ready():
 	LocalPlayer.PF_initlocalplayer()
 	LocalPlayerFrame.setlocalframenetworkidandname(0)
 
-	$VBox/RecordingFeature/TwoVoipMic.transmit_audio_packet.connect(_transmit_audio_packet_from_twovoip)
-	$VBox/RecordingFeature/TwoVoipMic.transmit_audio_json_packet.connect(LocalPlayerFrame.transmitaudiojsonpacket)
+	var mic = $VBox/RecordingFeature/TwoVoipMic
+	mic.transmit_audio_packet.connect(_transmit_audio_packet_from_twovoip)
+	mic.transmit_control_packet.connect(_transmit_control_packet_from_twovoip)
+	mic.clock_synchronization_finished.connect(_on_twovoip_clock_synchronization_finished)
 
 
 func _transmit_audio_packet_from_twovoip(packet: PackedByteArray):
-	var mic = $VBox/RecordingFeature/TwoVoipMic
-	LocalPlayerFrame.transmitaudiopacket(packet, mic.opusframecount)
+	LocalPlayerFrame.transmittwovoippacket(packet, "", true)
+
+
+func _transmit_control_packet_from_twovoip(packet: PackedByteArray, recipient: String):
+	LocalPlayerFrame.transmittwovoippacket(packet, recipient, false)
+
+
+func _on_twovoip_clock_synchronization_finished(success: bool, missing_peers: Array[String]):
+	if success:
+		connectionlog("TwoVoIP clock synchronized\n")
+	else:
+		connectionlog("TwoVoIP clock missing: %s\n" % ", ".join(missing_peers))
+
+
+func get_peer_timing(peer_id: int) -> Dictionary:
+	return $VBox/RecordingFeature/TwoVoipMic.get_peer_timing(str(peer_id))
 
 
 static func playernamefromnetworkid(id):
@@ -96,6 +112,7 @@ func _connected_to_server():
 	print("_server(self) connect" if serverisself else "_server connect")
 	LocalPlayerFrame.setlocalframenetworkidandname(multiplayer.get_unique_id())
 	assert (LocalPlayerFrame.networkID >= 1)
+	$VBox/RecordingFeature/TwoVoipMic.transport_connected(str(LocalPlayerFrame.networkID))
 
 	connectionlog("_connected_to_server(%d)\n" % LocalPlayerFrame.networkID)
 	LocalPlayerFrame.bawaitingspawninfofromserver = not serverisself
@@ -119,6 +136,7 @@ func _connection_failed():
 	NetworkGateway.setnetworkoff()
 
 func _server_disconnected():
+	$VBox/RecordingFeature/TwoVoipMic.transport_disconnected()
 	premature_peerconnections = null
 	if (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		#NetworkGateway.change_connectedplayerscount(-1, "disconnect_server_offlinepeer")
@@ -181,6 +199,7 @@ func _peer_connected(id):
 		rpc_id(id, "RPC_createremoteplayer", avatardata)
 
 func _peer_disconnected(id):
+	$VBox/RecordingFeature/TwoVoipMic.unregister_peer(str(id))
 	if NetworkGateway.Dconnectedplayerscount == 0 and multiplayer.get_unique_id() == 1:
 		printerr("_peer_disconnected already called by _server_disconnected")
 		return
@@ -285,7 +304,11 @@ func RPC_networkedavatarthinnedframedata(vd):
 @rpc("any_peer", "call_remote", "unreliable", 0) 
 func RPC_incomingaudiopacket(packet):
 	var rpcsenderid = multiplayer.get_remote_sender_id()
+	var arrival_time_usec := Time.get_ticks_usec()
 	if uninitialized_peerconnections.has(rpcsenderid) or (premature_peerconnections != null and premature_peerconnections.has(rpcsenderid)): 
+		return
+	if $VBox/RecordingFeature/TwoVoipMic.receive_control_packet(
+			str(rpcsenderid), packet, arrival_time_usec):
 		return
 	var remoteplayernodename = playernamefromnetworkid(rpcsenderid)
 	var remoteplayer = PlayersNode.get_node(remoteplayernodename)
@@ -309,8 +332,11 @@ func createnewremoteplayernode(avatardata, networkID, playernodename):
 	assert (rpf.scene_file_path == PlayerFrameRemoteScenePath)
 	remoteplayer.set_name(playernodename)
 	rpf.networkID = networkID
+	rpf.PlayerConnections = self
 	PlayersNode.add_child(remoteplayer)
 	rpf.startupremoteplayer(avatardata)
+	$VBox/RecordingFeature/TwoVoipMic.register_peer(
+			str(networkID), rpf.get_node("TwoVoipSpeaker"))
 	print("Adding remoteplayer: ", playernodename)
 	return remoteplayer
 	
