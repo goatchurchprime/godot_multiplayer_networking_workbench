@@ -1,6 +1,7 @@
 extends HBoxContainer
 
 @onready var PlayerConnections = find_parent("PlayerConnections")
+const PlayerNetworkingCompatibility = preload("res://addons/player-networking/PlayerNetworkingCompatibility.gd")
 
 # Opus compression settings
 var opussamplerate_default = 48000 # 8, 12, 16, 24, 48 KHz
@@ -10,6 +11,15 @@ var opuscomplexity_default = 5 # 0-10
 var opusoptimizeforvoice_default = true
 
 func _ready():
+	var compatibility_error := PlayerNetworkingCompatibility.runtime_twovoip_error()
+	if not compatibility_error.is_empty():
+		$OpusWarningLabel.text = compatibility_error
+		$OpusWarningLabel.visible = true
+		push_error(compatibility_error)
+		return
+	print("player-networking %s using TwoVoIP %s" % [
+		PlayerNetworkingCompatibility.VERSION, TwoVoip.VERSION])
+
 	#$TwoVoipMic.set_vox_threshhold(event.position.x/$VoxThreshold.size.x)
 	$TwoVoipMic.init_voip_mic(false, $MicOn, get_node("../HBoxDevices/OptionInputDevice"), $PTT, $Vox, $VoxThreshold.material)
 	# TwoVoIP's denoising and applied AGC operate on mono audio.
