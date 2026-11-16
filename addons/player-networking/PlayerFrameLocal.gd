@@ -143,7 +143,9 @@ func datafornewconnectedplayer(bfordoppelganger):
 	avatardata["snapshottracks"] = snapshotallanimatedtracks()
 	if bfordoppelganger:
 		var doppelnetoffset = NetworkGatewayForDoppelganger.DoppelgangerPanel.getnetoffset()
-		get_parent().PF_changethinnedframedatafordoppelganger(avatardata["snapshottracks"], doppelnetoffset)
+		if get_parent().has_method("PF_changethinnedframedatafordoppelganger"):
+			get_parent().PF_changethinnedframedatafordoppelganger(
+				avatardata["snapshottracks"], doppelnetoffset)
 	else:
 		avatardata["Dplayernodename"] = get_parent().get_name()
 		avatardata["Dnetworkid"] = networkID
@@ -188,7 +190,8 @@ func _process(delta):
 		
 	if doppelgangernode != null and NetworkGatewayForDoppelganger != null:
 		var doppelnetoffset = NetworkGatewayForDoppelganger.DoppelgangerPanel.getnetoffset()
-		get_parent().PF_changethinnedframedatafordoppelganger(vd, doppelnetoffset)
+		if get_parent().has_method("PF_changethinnedframedatafordoppelganger"):
+			get_parent().PF_changethinnedframedatafordoppelganger(vd, doppelnetoffset)
 		var doppelgangerdelay = NetworkGatewayForDoppelganger.getrandomdoppelgangerdelay()
 		if doppelgangerdelay != -1.0:
 			await get_tree().create_timer(doppelgangerdelay*0.001).timeout
