@@ -7,13 +7,13 @@ var failures: Array[String] = []
 
 
 func _init() -> void:
-	_check(Compatibility.twovoip_compatibility_error("7.0.0", "7.0.0").is_empty(),
+	_check(Compatibility.twovoip_compatibility_error("7.0.2", "7.0.2").is_empty(),
 			"minimum supported version")
 	_check(Compatibility.twovoip_compatibility_error("7.12.3", "7.12.3").is_empty(),
 			"newer compatible minor version")
-	_check(not Compatibility.twovoip_compatibility_error("7.0.0", "7.0.1").is_empty(),
+	_check(not Compatibility.twovoip_compatibility_error("7.0.2", "7.0.1").is_empty(),
 			"script/native mismatch")
-	_check(not Compatibility.twovoip_compatibility_error("6.9.9", "6.9.9").is_empty(),
+	_check(not Compatibility.twovoip_compatibility_error("7.0.1", "7.0.1").is_empty(),
 			"version below supported range")
 	_check(not Compatibility.twovoip_compatibility_error("8.0.0", "8.0.0").is_empty(),
 			"next breaking major version")

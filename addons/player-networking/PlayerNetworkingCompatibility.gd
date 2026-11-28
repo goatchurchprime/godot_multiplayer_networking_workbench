@@ -3,13 +3,13 @@ extends RefCounted
 ## Dependency contract owned by player-networking, not by TwoVoIP.
 ## TwoVoIP separately verifies that its GDScript and native binary match.
 
-const VERSION := "2.0-development"
-const MINIMUM_TWOVOIP_VERSION := "7.0.0"
+const VERSION := "2.0.0"
+const MINIMUM_TWOVOIP_VERSION := "7.0.2"
 const NEXT_BREAKING_TWOVOIP_VERSION := "8.0.0"
 
 
 static func runtime_twovoip_error() -> String:
-	if not ClassDB.class_exists("TwovoipOpusEncoder"):
+	if not ClassDB.class_exists("TwoVoipOpusEncoder"):
 		return "player-networking %s requires TwoVoIP, but its native binary did not load" % VERSION
 	return twovoip_compatibility_error(TwoVoip.VERSION, TwoVoip.get_version_info())
 

@@ -23,47 +23,36 @@ experimentation and debugging.
 
 ### Addons
 
-The remaining managed addon can be downloaded from the **AssetLib** tab once
-you open the project, or installed with
-`godot4 --headless --xr-mode off -s plug.gd update debug`.
-
-During development, MQTT and TwoVoIP are live sibling checkouts rather than
-gd-plug-managed copies:
-
-```text
-audio_repositories/
-├── godot-mqtt/
-├── two-voip-godot-4/
-└── godot_multiplayer_networking_workbench/
-    └── addons/
-        ├── mqtt -> ../../godot-mqtt/addons/mqtt
-        └── twovoip -> ../../two-voip-godot-4/addons/twovoip
-```
-
-The symlinks are committed. After cloning the three repositories as siblings,
-verify them with:
+The runtime dependencies are declared in `addons.jsonc` and installed with
+[GodotEnv](https://github.com/chickensoft-games/GodotEnv). The repository pins
+the GodotEnv tool version as well as each addon source. From a fresh clone:
 
 ```sh
-test -e addons/mqtt/mqtt.tscn
-test -e addons/twovoip/twovoip.gdextension
-readlink -f addons/mqtt
-readlink -f addons/twovoip
+nix shell nixpkgs#dotnet-sdk_8 nixpkgs#unzip
+dotnet tool restore
+dotnet tool run godotenv addons install
 ```
 
-The current MQTT baseline is branch `codex/simulated-broker-design`, commit
-`21e94568bd80a84b59f7b9e485e581736eacfe59`; this includes the simulated/LAN
-broker needed by the Workbench. TwoVoIP is co-developed on branch `v7` (tested
-here at `9cf759168844f5c1d6538658825e3cc79d2872ed`). These are intentionally live
-development dependencies: changes in either checkout are immediately visible
-to this project. Record and review compatibility changes in the repository that
-owns the affected contract.
+This installs MQTT `V1.5`, TwoVoIP `v7.0.2`, and the WebRTC addon at the exact
+commit recorded in the manifest.
 
-Do not add these two destinations to `plug.gd`; gd-plug may otherwise replace
-the symlinks. It continues to manage the remaining dependency:
+The generated addon directories and `.addons` download cache are ignored by
+Git. Do not edit installed dependencies here; make and test changes in their
+own repositories, publish a release or commit, and then update `addons.jsonc`.
 
-* [WebRTC plugin - Godot 4.1+](https://godotengine.org/asset-library/asset/2103) is required to implement the WebRTC protocol and 
-is also about 100Mb in size (because it has the implementation for all platforms).  
-Make sure you set its download directory to `addons/webrtc`.  
+The optional Vizeme/ONNX addons are not installed because the current
+workbench does not use them. `docs/VISEME_INTEGRATION.md` records the intended
+future boundary without making those libraries runtime dependencies.
+
+TwoVoIP 7.0.2 deliberately leaves its new echo cancellation, denoising and AGC
+controls for the demo UI to bind explicitly. Until that small integration is
+complete, `addons/player-networking/RecordingFeature.gd` retains the old
+`init_voip_mic()` and `set_opus_values()` calls as visible work to be reviewed;
+there is no compatibility shim.
+
+* [WebRTC plugin - Godot 4.1+](https://godotengine.org/asset-library/asset/2103)
+  is required for the WebRTC protocol and is comparatively large because it
+  includes native libraries for all supported platforms.
 
 * **addons/player-networking** is the addon that this project is a demo for.  It is not yet ready to be 
 released as an addon it its own right.

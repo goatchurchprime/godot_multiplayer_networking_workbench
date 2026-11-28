@@ -60,6 +60,9 @@ shader_parameter/chunkmaxpersist = 0.0
 shader_parameter/speechnoiseprobability = 0.0
 shader_parameter/chunktexenabled = false
 
+[sub_resource type="Theme" id="Theme_70id4"]
+LineEdit/constants/minimum_character_width = 2
+
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_uvrja"]
 bg_color = Color(0.235294, 0.101961, 0.101961, 1)
 
@@ -482,7 +485,6 @@ columns = 3
 hide_root = true
 
 [node name="MQTT" parent="VBox/TabContainer/MQTTsignalling" unique_id=469271830 instance=ExtResource("14_c5n2c")]
-verbose_level = 0
 
 [node name="PlayerConnections" type="PanelContainer" parent="VBox" unique_id=1706280297]
 layout_mode = 2
@@ -561,13 +563,31 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_mpv2x")
 toggle_mode = true
 text = "Vox"
 
+[node name="Echo" type="Button" parent="VBox/PlayerConnections/VBox/RecordingFeature" unique_id=140052239]
+layout_mode = 2
+tooltip_text = "Denoiser"
+theme_override_constants/align_to_largest_stylebox = 1
+theme_override_styles/pressed = SubResource("StyleBoxFlat_qm0og")
+toggle_mode = true
+text = "AEC"
+
 [node name="Denoise" type="Button" parent="VBox/PlayerConnections/VBox/RecordingFeature" unique_id=255367435]
 layout_mode = 2
+tooltip_text = "Denoiser"
 theme_override_constants/align_to_largest_stylebox = 1
 theme_override_styles/pressed = SubResource("StyleBoxFlat_qm0og")
 toggle_mode = true
 button_pressed = true
-text = "Denoise"
+text = "Dnz"
+
+[node name="AGC" type="Button" parent="VBox/PlayerConnections/VBox/RecordingFeature" unique_id=232626257]
+layout_mode = 2
+tooltip_text = "Denoiser"
+theme_override_constants/align_to_largest_stylebox = 1
+theme_override_styles/pressed = SubResource("StyleBoxFlat_qm0og")
+toggle_mode = true
+button_pressed = true
+text = "AGC"
 
 [node name="VoxThreshold" type="ColorRect" parent="VBox/PlayerConnections/VBox/RecordingFeature" unique_id=1446662987]
 material = SubResource("ShaderMaterial_c0q00")
@@ -585,6 +605,7 @@ text = "Warning: addons/twovoip not found"
 [node name="MicGainDB" type="SpinBox" parent="VBox/PlayerConnections/VBox/RecordingFeature" unique_id=796578118]
 layout_mode = 2
 tooltip_text = "Gain"
+theme = SubResource("Theme_70id4")
 min_value = -80.0
 max_value = 24.0
 step = 0.1

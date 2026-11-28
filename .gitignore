@@ -1,2 +1,7 @@
 .godot/
-.plugged/
+.addons/
+
+# Recreated from the pinned sources in addons.jsonc.
+/addons/mqtt/
+/addons/twovoip/
+/addons/webrtc/
