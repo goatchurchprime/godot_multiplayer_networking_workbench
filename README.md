@@ -153,3 +153,9 @@ It's either operated by PTT (Push-to-talk) or VoX (Voice operated switch), so it
 
 The Remote Player needs a node called `AudioStreamPlayer` that the `PlayerFrameRemote` object pushes its audio packets to.  
 This can be type `AudioStreamPlayer3D` or `AudioStreamPlayer2D` (even though these don't inheret from the same type).
+
+## License
+
+The Multiplayer Networking Workbench's own source is available under the
+[MIT License](LICENSE). Dependencies retain their respective licenses and are
+not relicensed by this project.
