@@ -6,7 +6,7 @@ const PlayerNetworkingCompatibility = preload("res://addons/player-networking/Pl
 # Opus compression settings
 var opussamplerate_default = 48000 # 8, 12, 16, 24, 48 KHz
 var opusframedurationms_default = 20 # 2.5, 5, 10, 20 40, 60
-var opusbitrate_default = 10000  # 3000, 6000, 10000, 12000, 24000
+@export var opusbitrate_default: int = 24000  # bits per second
 var opuscomplexity_default = 5 # 0-10
 var opusoptimizeforvoice_default = true
 
