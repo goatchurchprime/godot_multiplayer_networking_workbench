@@ -33,8 +33,9 @@ dotnet tool restore
 dotnet tool run godotenv addons install
 ```
 
-This installs MQTT `V1.5`, TwoVoIP `v7.0.2`, and the WebRTC addon at the exact
-commit recorded in the manifest.
+This installs MQTT `V1.5`, TwoVoIP `v7.0.2`, and the official
+`godotengine/webrtc-native` `1.2.2-stable` extension archive recorded in the
+manifest.
 
 The generated addon directories and `.addons` download cache are ignored by
 Git. Do not edit installed dependencies here; make and test changes in their

@@ -14,10 +14,9 @@
       "subfolder": "project/addons/twovoip"
     },
     "webrtc": {
-      "url": "https://github.com/goatchurchprime/godot-webrtc-addon.git",
-      "source": "remote",
-      "checkout": "8876c71e929ac2b193a2f4840fd81caf5fc0c1f7",
-      "subfolder": "addons/webrtc"
+      "url": "https://github.com/godotengine/webrtc-native/releases/download/1.2.2-stable/godot-extension-webrtc_native.zip",
+      "source": "zip",
+      "subfolder": "addons/webrtc_native"
     }
   }
 }
