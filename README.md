@@ -139,13 +139,37 @@ The script attached to the LocalPlayer (the node containing the LocalPlayerFrame
 
 * **PF_processlocalavatarposition(delta)**: Called by `PlayerFrameLocal._process()` to ensure that the local player's position can be processed as soon as it is updated.
 
+* **PF_getavatarconfiguration()**: Returns the reliable, infrequently changing
+  avatar configuration as a `Dictionary`. It must contain an integer
+  `revision`; increasing that revision sends a complete avatar setup to every
+  peer. Bone lengths and body scale belong here rather than in animation
+  tracks.
+
+* **PF_applyavatarconfiguration(configuration)**: Applies that configuration
+  to a newly created or already-running remote avatar before animation data is
+  consumed.
+
 * **PF_setspeakingvolume(v)**: Called by `RecordingFeature.process()` to give some indication of voice activity.  In the future this might be a set of visemes.
 
 * **PF_changethinnedframedatafordoppelganger(vd, doppelnetoffset)**: Called by `PlayerFrameLocal._process()` with the current position of the the player so it can be transformed so that the doppelganger can be seen and not be coinciding with the player.
 
 * **PlayerAnimation**: Not a function, but a child node of type `AnimationPlayer` containing tracks that reference the parameters that are to be shared across the network to animate the remote player instance.
 
-By default the **LocalPlayer** and **RemotePlayer** instances of the same scene whose file reference is `avatarsceneresource`.  They differ by having a **PlayerFrameLocal** or **PlayerFrameRemote** added as a child.  
+By default the **LocalPlayer** and **RemotePlayer** instances of the same scene whose file reference is `avatarsceneresource`.  They differ by having a **PlayerFrameLocal** or **PlayerFrameRemote** added as a child.
+
+An avatar setup is one reliable record containing `avatarsceneresource`, the
+avatar configuration, a current animation snapshot, and an ordering revision.
+Changing only scale or dimensions reapplies the configuration to the existing
+remote scene. Changing `avatarsceneresource` replaces the remote scene and
+starts it from the setup snapshot. `PlayerFrameLocal.resendavatarsetup()` can
+force the same operation; normally incrementing the configuration revision is
+enough. Recordings and doppelgangers use this same setup record.
+
+Call `PlayerConnections.replace_local_avatar(scene_path)` to change the local
+avatar while connected. It retains the network identity, recording, and
+doppelganger state, and suppresses animation packets until the replacement
+avatar publishes its first complete configuration. That first setup causes
+every peer to replace its corresponding remote scene.
 
 ### Audio
 

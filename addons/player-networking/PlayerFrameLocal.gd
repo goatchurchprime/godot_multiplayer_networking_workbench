@@ -22,6 +22,8 @@ var minframeseconds = 0.1
 var timestampprev = 0.0
 
 var bawaitingspawninfofromserver = false
+var lastbroadcastavatarconfigurationrevision = -1
+var avatarsetuppending = false
 
 func setupanimationtrackrecorder():
 	var ad = snapshotallanimatedtracks()
@@ -140,7 +142,11 @@ func recordthinnedanimation(t, brecordalltracks):
 func datafornewconnectedplayer(bfordoppelganger):
 	var avatardata = { "avatarsceneresource":get_parent().scene_file_path
 					 }
+	avatardata["avatarsetuprevision"] = Time.get_ticks_usec()
 	avatardata["snapshottracks"] = snapshotallanimatedtracks()
+	var avatarconfiguration = _getavatarconfiguration()
+	if not avatarconfiguration.is_empty():
+		avatardata["avatarconfiguration"] = avatarconfiguration
 	if bfordoppelganger:
 		var doppelnetoffset = NetworkGatewayForDoppelganger.DoppelgangerPanel.getnetoffset()
 		if get_parent().has_method("PF_changethinnedframedatafordoppelganger"):
@@ -152,12 +158,68 @@ func datafornewconnectedplayer(bfordoppelganger):
 	return avatardata
 
 
+func _getavatarconfiguration() -> Dictionary:
+	if not get_parent().has_method("PF_getavatarconfiguration"):
+		return {}
+	var configuration = get_parent().PF_getavatarconfiguration()
+	if not configuration is Dictionary:
+		push_error("PF_getavatarconfiguration() must return a Dictionary")
+		return {}
+	if configuration.is_empty():
+		return {}
+	if not configuration.has("revision"):
+		push_error("Avatar configuration must contain an integer revision")
+		return {}
+	return configuration.duplicate(true)
+
+
+func resendavatarsetup() -> void:
+	var configuration = _getavatarconfiguration()
+	if configuration.is_empty():
+		return
+	lastbroadcastavatarconfigurationrevision = int(configuration["revision"])
+	var avatardata = datafornewconnectedplayer(false)
+	if not bawaitingspawninfofromserver and networkID >= 1:
+		PlayerConnections.rpc("RPC_networkedavatarsetup", avatardata)
+	if doppelgangernode != null:
+		var doppelgangerdata = datafornewconnectedplayer(true)
+		doppelgangernode = PlayerConnections.applyremoteavatarsetup(
+			doppelgangerdata,
+			PlayerConnections.doppelganger_networkID,
+			doppelgangernode.get_name()
+		)
+	if logrecfile != null:
+		logrecfile.store_var({
+			"t": Time.get_ticks_msec() * 0.001,
+			"as": avatardata,
+		})
+	avatarsetuppending = false
+
+
+func waitforavatarsetup() -> void:
+	lastbroadcastavatarconfigurationrevision = -1
+	avatarsetuppending = true
+
+
+func _broadcastavatarconfigurationifchanged() -> void:
+	var configuration = _getavatarconfiguration()
+	if configuration.is_empty():
+		return
+	var revision = int(configuration["revision"])
+	if revision <= lastbroadcastavatarconfigurationrevision:
+		return
+	resendavatarsetup()
+
+
 func _process(delta):
 	get_parent().PF_processlocalavatarposition(delta)
 
 	var tstamp = Time.get_ticks_msec()*0.001
 	var dft = tstamp - timestampprev
 	if dft < minframeseconds:
+		return
+	_broadcastavatarconfigurationifchanged()
+	if avatarsetuppending:
 		return
 
 	var brecordalltracks = false

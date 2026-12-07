@@ -317,11 +317,113 @@ func RPC_incomingaudiopacket(packet):
 
 	if reflectaudiopacketto != -1 and reflectaudiopacketto == rpcsenderid:
 		var reflectedaudiopacket = [
-			Time.get_ticks_msec()*0.001, 
+			Time.get_ticks_msec()*0.001,
 			remoteplayerframe.audiostreamopuschunked.queue_length_frames(),
-			packet 
+			packet
 		]
 		rpc_id(reflectaudiopacketto, "RPC_reflectedaudiopacket", reflectedaudiopacket)
+
+
+@rpc("any_peer", "call_remote", "reliable", 0)
+func RPC_networkedavatarsetup(avatardata: Dictionary):
+	var rpcsenderid = multiplayer.get_remote_sender_id()
+	if uninitialized_peerconnections.has(rpcsenderid) \
+			or (premature_peerconnections != null \
+			and premature_peerconnections.has(rpcsenderid)):
+		return
+	if int(avatardata.get("Dnetworkid", -1)) != rpcsenderid:
+		return
+	var remoteplayernodename = playernamefromnetworkid(rpcsenderid)
+	applyremoteavatarsetup(avatardata, rpcsenderid, remoteplayernodename)
+
+
+func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
+		playernodename: String) -> Node:
+	var remoteplayer = PlayersNode.get_node_or_null(playernodename)
+	if remoteplayer != null \
+			and remoteplayer.scene_file_path == avatardata.get("avatarsceneresource", ""):
+		remoteplayer.get_node("PlayerFrame").networkedavatarsetup(avatardata)
+		return remoteplayer
+
+	var was_remote_player = remoteplayer != null and RemotePlayers.has(remoteplayer)
+	var replay_state = {}
+	if remoteplayer != null:
+		var old_frame = remoteplayer.get_node("PlayerFrame")
+		if old_frame.logrecfile != null:
+			old_frame.logrecfile.store_var({
+				"t": Time.get_ticks_msec() * 0.001,
+				"as": avatardata,
+			})
+		replay_state = {
+			"file": old_frame.doppelgangerrecfile,
+			"next": old_frame.doppelgangernextrec,
+			"offset": old_frame.doppelgangerrectimeoffset,
+			"gateway": old_frame.NetworkGatewayForDoppelgangerReplay,
+			"record": old_frame.logrecfile,
+		}
+		RemotePlayers.erase(remoteplayer)
+		$VBox/RecordingFeature/TwoVoipMic.unregister_peer(str(remote_network_id))
+		PlayersNode.remove_child(remoteplayer)
+		remoteplayer.queue_free()
+
+	remoteplayer = createnewremoteplayernode(
+		avatardata, remote_network_id, playernodename
+	)
+	if remote_network_id >= 1:
+		remoteplayer.get_node("PlayerFrame").set_multiplayer_authority(
+			remote_network_id
+		)
+	if was_remote_player:
+		RemotePlayers.push_back(remoteplayer)
+	if not replay_state.is_empty():
+		var new_frame = remoteplayer.get_node("PlayerFrame")
+		new_frame.doppelgangerrecfile = replay_state["file"]
+		new_frame.doppelgangernextrec = replay_state["next"]
+		new_frame.doppelgangerrectimeoffset = replay_state["offset"]
+		new_frame.NetworkGatewayForDoppelgangerReplay = replay_state["gateway"]
+		new_frame.logrecfile = replay_state["record"]
+	if remote_network_id == doppelganger_networkID and LocalPlayerFrame != null:
+		LocalPlayerFrame.doppelgangernode = remoteplayer
+	updateplayerlist()
+	return remoteplayer
+
+
+func replace_local_avatar(avatar_scene_resource: String) -> Node:
+	var packed_scene := load(avatar_scene_resource) as PackedScene
+	assert(packed_scene != null)
+	var old_player := LocalPlayer
+	var old_frame = LocalPlayerFrame
+	var player_name := old_player.get_name()
+	var frame_state := {
+		"network_id": old_frame.networkID,
+		"awaiting_spawn": old_frame.bawaitingspawninfofromserver,
+		"record": old_frame.logrecfile,
+		"doppelganger": old_frame.doppelgangernode,
+		"doppelganger_gateway": old_frame.NetworkGatewayForDoppelganger,
+	}
+	old_frame.logrecfile = null
+	PlayersNode.remove_child(old_player)
+	old_player.queue_free()
+
+	var new_player := packed_scene.instantiate()
+	new_player.set_name(player_name)
+	PlayersNode.add_child(new_player)
+	if not new_player.has_node("PlayerFrame"):
+		new_player.add_child(load(PlayerFrameLocalScenePath).instantiate())
+	var new_frame = new_player.get_node("PlayerFrame")
+	assert(new_frame.scene_file_path == PlayerFrameLocalScenePath)
+	new_frame.PlayerConnections = self
+	new_frame.networkID = frame_state["network_id"]
+	new_frame.bawaitingspawninfofromserver = frame_state["awaiting_spawn"]
+	new_frame.logrecfile = frame_state["record"]
+	new_frame.doppelgangernode = frame_state["doppelganger"]
+	new_frame.NetworkGatewayForDoppelganger = frame_state["doppelganger_gateway"]
+	new_frame.waitforavatarsetup()
+	LocalPlayer = new_player
+	LocalPlayerFrame = new_frame
+	new_player.PF_initlocalplayer()
+	updateplayerlist()
+	return new_player
 	
 func createnewremoteplayernode(avatardata, networkID, playernodename):
 	assert (not PlayersNode.has_node(playernodename))

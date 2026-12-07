@@ -19,6 +19,7 @@ var currentplayeranimation : Animation = null
 var currentplayeranimationlibrary : AnimationLibrary = null
 var currentplayeranimationT0 = 0.0
 const animationtimerunoff = 5.0
+var avatarsetuprevision = -1
 
 func Dclearcachesig():
 	pass # print("Dclearcachesig ", Time.get_ticks_msec())
@@ -58,7 +59,33 @@ func setupanimationtracks(vd):
 
 func startupremoteplayer(avatardata):
 	get_parent().visible = false
+	avatarsetuprevision = int(avatardata.get("avatarsetuprevision", 0))
+	_applyavatarconfiguration(avatardata.get("avatarconfiguration", {}))
 	setupanimationtracks(avatardata["snapshottracks"])
+
+
+func networkedavatarsetup(avatardata: Dictionary) -> void:
+	var revision = int(avatardata.get("avatarsetuprevision", 0))
+	if revision <= avatarsetuprevision:
+		return
+	if avatardata.get("avatarsceneresource", "") != get_parent().scene_file_path:
+		push_error("A different avatar scene must be replaced by PlayerConnections")
+		return
+	avatarsetuprevision = revision
+	_applyavatarconfiguration(avatardata.get("avatarconfiguration", {}))
+	if logrecfile != null:
+		logrecfile.store_var({
+			"t": Time.get_ticks_msec() * 0.001,
+			"as": avatardata,
+		})
+
+
+func _applyavatarconfiguration(configuration: Dictionary) -> void:
+	if configuration.is_empty():
+		return
+	if not get_parent().has_method("PF_applyavatarconfiguration"):
+		return
+	get_parent().PF_applyavatarconfiguration(configuration.duplicate(true))
 
 func findaudioplayer():
 	return get_parent().find_child("AudioStreamPlayer")
@@ -141,6 +168,13 @@ func _process(delta):
 			if doppelgangernextrec.has("vd"):
 				networkedavatarthinnedframedata(doppelgangernextrec["vd"])
 				doppelgangernextrec = doppelgangerrecfile.get_var()
+			elif doppelgangernextrec.has("as"):
+				var setupdata: Dictionary = doppelgangernextrec["as"]
+				doppelgangernextrec = doppelgangerrecfile.get_var()
+				PlayerConnections.applyremoteavatarsetup(
+					setupdata, networkID, get_parent().get_name()
+				)
+				return
 			elif doppelgangernextrec.has("au"):
 				$TwoVoipSpeaker.incomingaudiopacket(doppelgangernextrec["au"])
 				doppelgangernextrec = doppelgangerrecfile.get_var()
