@@ -391,9 +391,9 @@ func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
 func replace_local_avatar(avatar_scene_resource: String) -> Node:
 	var packed_scene := load(avatar_scene_resource) as PackedScene
 	assert(packed_scene != null)
-	var old_player := LocalPlayer
+	var old_player: Node = LocalPlayer
 	var old_frame = LocalPlayerFrame
-	var player_name := old_player.get_name()
+	var player_name: String = old_player.get_name()
 	var frame_state := {
 		"network_id": old_frame.networkID,
 		"awaiting_spawn": old_frame.bawaitingspawninfofromserver,

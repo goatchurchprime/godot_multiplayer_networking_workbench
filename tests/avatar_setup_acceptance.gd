@@ -2,6 +2,7 @@ extends SceneTree
 
 const PlayerFrameLocal = preload("res://addons/player-networking/PlayerFrameLocal.gd")
 const PlayerFrameRemote = preload("res://addons/player-networking/PlayerFrameRemote.gd")
+const PlayerConnections = preload("res://addons/player-networking/PlayerConnections.gd")
 
 
 class MockAvatar extends Node3D:
@@ -31,6 +32,7 @@ func _init() -> void:
 
 
 func _run() -> void:
+	_check(PlayerConnections != null, "PlayerConnections API parses")
 	var local_avatar := _make_avatar("LocalAvatar")
 	root.add_child(local_avatar)
 	var local_frame := PlayerFrameLocal.new()
