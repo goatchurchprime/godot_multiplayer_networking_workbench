@@ -8,13 +8,21 @@ const PlayerConnections = preload("res://addons/player-networking/PlayerConnecti
 class MockAvatar extends Node3D:
 	var configuration := {
 		"schema_version": 1,
-		"revision": 1,
+		"playername": "Alice",
 		"body_scale": 1.25,
-		"bone_positions": {"Hips": Vector3(0.0, 0.9, 0.0)},
+		"bone_positions": {"LeftIndexProximal": Vector3(0.0, 0.9, 0.0)},
 	}
 	var applied_configurations: Array[Dictionary] = []
 
-	func PF_getavatarconfiguration() -> Dictionary:
+	var changed := true
+	var reads: Array[bool] = []
+
+	func PF_getavatarconfiguration(only_if_updated: bool) -> Variant:
+		reads.append(only_if_updated)
+		if only_if_updated:
+			if not changed:
+				return null
+			changed = false
 		return configuration.duplicate(true)
 
 	func PF_applyavatarconfiguration(value: Dictionary) -> void:
@@ -41,6 +49,10 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 
+	local_frame.set_process(false)
+	local_frame.minframeseconds = 0.0
+	local_avatar.reads.clear()
+	local_avatar.changed = true
 	var setup: Dictionary = local_frame.datafornewconnectedplayer(false)
 	_check(setup.has("avatarsceneresource"), "setup identifies the avatar scene")
 	_check(setup.has("avatarsetuprevision"), "setup has an ordering revision")
@@ -48,6 +60,17 @@ func _run() -> void:
 	_check(setup.has("snapshottracks"), "setup contains the current animation snapshot")
 	_check(setup.avatarconfiguration == local_avatar.configuration,
 			"setup preserves the avatar configuration")
+
+	_check(local_avatar.changed and local_avatar.reads == [false], "join preserves pending change")
+	local_frame.waitforavatarsetup()
+	local_frame._process(0.016)
+	_check(not local_frame.avatarsetuppending and local_avatar.reads == [false, true],
+			"runtime broadcast consumes only one snapshot")
+	local_frame._process(0.016)
+	_check(local_avatar.reads == [false, true, true] and not local_avatar.changed,
+			"idle poll reads once without building a snapshot")
+	_check(local_frame.datafornewconnectedplayer(false).avatarconfiguration == local_avatar.configuration,
+			"late join gets full state after the broadcast")
 
 	var remote_avatar := _make_avatar("RemoteAvatar")
 	root.add_child(remote_avatar)
@@ -69,7 +92,6 @@ func _run() -> void:
 
 	var changed_setup := setup.duplicate(true)
 	changed_setup.avatarsetuprevision = int(setup.avatarsetuprevision) + 1
-	changed_setup.avatarconfiguration.revision = 2
 	changed_setup.avatarconfiguration.body_scale = 0.5
 	remote_frame.networkedavatarsetup(changed_setup)
 	_check(remote_avatar.applied_configurations.size() == 2,
@@ -77,6 +99,18 @@ func _run() -> void:
 	_check(remote_avatar.applied_configurations[1].body_scale == 0.5,
 			"runtime setup carries the changed scale")
 
+	for path in ["res://controlplayer.tscn", "res://addons/player-networking/FallbackControlplayer.tscn"]:
+		var demo = load(path).instantiate()
+		demo.get_node("Label").text = "Alice"
+		_check(demo.PF_getavatarconfiguration(true).playername == "Alice", "initial name")
+		_check(demo.PF_getavatarconfiguration(true) == null, "unchanged name is quiet")
+		demo.get_node("Label").text = "Beth"
+		var join = demo.PF_getavatarconfiguration(false)
+		_check(join.playername == "Beth" and demo.PF_getavatarconfiguration(true) == join,
+				"name change survives a simultaneous join")
+		demo.PF_applyavatarconfiguration({"playername": "Cath"})
+		_check(demo.playername() == "Cath", "name applied to label")
+		demo.free()
 	local_avatar.queue_free()
 	remote_avatar.queue_free()
 	_finish()

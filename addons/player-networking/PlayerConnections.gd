@@ -342,7 +342,10 @@ func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
 	var remoteplayer = PlayersNode.get_node_or_null(playernodename)
 	if remoteplayer != null \
 			and remoteplayer.scene_file_path == avatardata.get("avatarsceneresource", ""):
+		var old_name = remoteplayer.playername() if remoteplayer.has_method("playername") else null
 		remoteplayer.get_node("PlayerFrame").networkedavatarsetup(avatardata)
+		if old_name != null and remoteplayer.playername() != old_name:
+			updateplayerlist()
 		return remoteplayer
 
 	var was_remote_player = remoteplayer != null and RemotePlayers.has(remoteplayer)

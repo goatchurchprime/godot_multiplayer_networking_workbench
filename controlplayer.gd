@@ -52,6 +52,19 @@ func PF_processlocalavatarposition(delta):
 func playername():
 	return $Label.text 
 
+var _last_sent_name: Variant = null
+
+func PF_getavatarconfiguration(only_if_updated: bool) -> Variant:
+	var current: String = $Label.text
+	if only_if_updated:
+		if current == _last_sent_name:
+			return null
+		_last_sent_name = current
+	return {"playername": current}
+
+func PF_applyavatarconfiguration(configuration: Dictionary) -> void:
+	$Label.text = configuration["playername"]
+
 static func PF_changethinnedframedatafordoppelganger(fd, doppelnetoffset):
 	fd[NCONSTANTS.CFI_TIMESTAMP] += doppelnetoffset
 	if fd.has(NCONSTANTS.CFI_TIMESTAMPPREV):

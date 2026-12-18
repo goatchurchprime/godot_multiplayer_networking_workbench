@@ -22,7 +22,6 @@ var minframeseconds = 0.1
 var timestampprev = 0.0
 
 var bawaitingspawninfofromserver = false
-var lastbroadcastavatarconfigurationrevision = -1
 var avatarsetuppending = false
 
 func setupanimationtrackrecorder():
@@ -140,12 +139,15 @@ func recordthinnedanimation(t, brecordalltracks):
 	return ad
 
 func datafornewconnectedplayer(bfordoppelganger):
+	return _make_setup(bfordoppelganger, _getavatarconfiguration(false))
+
+
+func _make_setup(bfordoppelganger: bool, avatarconfiguration: Variant) -> Dictionary:
 	var avatardata = { "avatarsceneresource":get_parent().scene_file_path
 					 }
 	avatardata["avatarsetuprevision"] = Time.get_ticks_usec()
 	avatardata["snapshottracks"] = snapshotallanimatedtracks()
-	var avatarconfiguration = _getavatarconfiguration()
-	if not avatarconfiguration.is_empty():
+	if avatarconfiguration != null:
 		avatardata["avatarconfiguration"] = avatarconfiguration
 	if bfordoppelganger:
 		var doppelnetoffset = NetworkGatewayForDoppelganger.DoppelgangerPanel.getnetoffset()
@@ -158,31 +160,28 @@ func datafornewconnectedplayer(bfordoppelganger):
 	return avatardata
 
 
-func _getavatarconfiguration() -> Dictionary:
+func _getavatarconfiguration(only_if_updated: bool) -> Variant:
 	if not get_parent().has_method("PF_getavatarconfiguration"):
-		return {}
-	var configuration = get_parent().PF_getavatarconfiguration()
-	if not configuration is Dictionary:
-		push_error("PF_getavatarconfiguration() must return a Dictionary")
-		return {}
-	if configuration.is_empty():
-		return {}
-	if not configuration.has("revision"):
-		push_error("Avatar configuration must contain an integer revision")
-		return {}
-	return configuration.duplicate(true)
+		return null
+	var configuration = get_parent().PF_getavatarconfiguration(only_if_updated)
+	if configuration != null and not configuration is Dictionary:
+		push_error("PF_getavatarconfiguration must return a Dictionary or null")
+		return null
+	return configuration
 
 
 func resendavatarsetup() -> void:
-	var configuration = _getavatarconfiguration()
-	if configuration.is_empty():
+	_send_avatar_setup(_getavatarconfiguration(false))
+
+
+func _send_avatar_setup(configuration: Variant) -> void:
+	if configuration == null:
 		return
-	lastbroadcastavatarconfigurationrevision = int(configuration["revision"])
-	var avatardata = datafornewconnectedplayer(false)
+	var avatardata = _make_setup(false, configuration)
 	if not bawaitingspawninfofromserver and networkID >= 1:
 		PlayerConnections.rpc("RPC_networkedavatarsetup", avatardata)
 	if doppelgangernode != null:
-		var doppelgangerdata = datafornewconnectedplayer(true)
+		var doppelgangerdata = _make_setup(true, configuration)
 		doppelgangernode = PlayerConnections.applyremoteavatarsetup(
 			doppelgangerdata,
 			PlayerConnections.doppelganger_networkID,
@@ -197,18 +196,7 @@ func resendavatarsetup() -> void:
 
 
 func waitforavatarsetup() -> void:
-	lastbroadcastavatarconfigurationrevision = -1
 	avatarsetuppending = true
-
-
-func _broadcastavatarconfigurationifchanged() -> void:
-	var configuration = _getavatarconfiguration()
-	if configuration.is_empty():
-		return
-	var revision = int(configuration["revision"])
-	if revision <= lastbroadcastavatarconfigurationrevision:
-		return
-	resendavatarsetup()
 
 
 func _process(delta):
@@ -218,7 +206,7 @@ func _process(delta):
 	var dft = tstamp - timestampprev
 	if dft < minframeseconds:
 		return
-	_broadcastavatarconfigurationifchanged()
+	_send_avatar_setup(_getavatarconfiguration(true))
 	if avatarsetuppending:
 		return
 

@@ -139,11 +139,15 @@ The script attached to the LocalPlayer (the node containing the LocalPlayerFrame
 
 * **PF_processlocalavatarposition(delta)**: Called by `PlayerFrameLocal._process()` to ensure that the local player's position can be processed as soon as it is updated.
 
-* **PF_getavatarconfiguration()**: Returns the reliable, infrequently changing
-  avatar configuration as a `Dictionary`. It must contain an integer
-  `revision`; increasing that revision sends a complete avatar setup to every
-  peer. Bone lengths and body scale belong here rather than in animation
-  tracks.
+* **PF_getavatarconfiguration(only_if_updated)**: Return a complete snapshot
+  dictionary of persistent avatar values such as display name, scale and
+  fitted bone offsets. With true, return null when unchanged and consume
+  pending changes only when returning a snapshot. The first poll after
+  avatar replacement must publish the initial configuration when ready.
+  With false, return a snapshot for a join, recording or forced resend
+  without clearing any pending broadcast. Scene identity and ordering live
+  on the enclosing setup record. Upgrade both peers together when changing
+  track layouts. Old animation recordings require matching scene versions.
 
 * **PF_applyavatarconfiguration(configuration)**: Applies that configuration
   to a newly created or already-running remote avatar before animation data is
@@ -162,8 +166,8 @@ avatar configuration, a current animation snapshot, and an ordering revision.
 Changing only scale or dimensions reapplies the configuration to the existing
 remote scene. Changing `avatarsceneresource` replaces the remote scene and
 starts it from the setup snapshot. `PlayerFrameLocal.resendavatarsetup()` can
-force the same operation; normally incrementing the configuration revision is
-enough. Recordings and doppelgangers use this same setup record.
+force the same operation. The normal update loop polls once and reuses the
+result for all recipients. Recordings and doppelgangers use this same setup record.
 
 Call `PlayerConnections.replace_local_avatar(scene_path)` to change the local
 avatar while connected. It retains the network identity, recording, and
