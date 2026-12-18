@@ -135,20 +135,16 @@ func networkedavatarthinnedframedata(vd):
 		initialframestate = 1
 	vd[NCONSTANTS.CFI_ARRIVALDELAY] = vd[NCONSTANTS.CFI_TIMESTAMP_RECIEVED] - mintimestampoffset - vd[NCONSTANTS.CFI_TIMESTAMPPREV]
 
-	#assert (currentplayeranimation != null)
 	if currentplayeranimation != null:
+		var kt: float = vd[NCONSTANTS.CFI_TIMESTAMP] - currentplayeranimationT0
 		for k in vd:
 			if k >= NCONSTANTS.CFI_ANIMTRACKS:
-				var i = k - NCONSTANTS.CFI_ANIMTRACKS
-				var kt = vd[NCONSTANTS.CFI_TIMESTAMP] - currentplayeranimationT0
-				currentplayeranimation.track_insert_key(i, kt, vd[k])
-				#Dsetnodepropertyvaluefortrack(currentplayeranimation, get_parent(), i, vd[k])
+				currentplayeranimation.track_insert_key(k - NCONSTANTS.CFI_ANIMTRACKS, kt, vd[k])
+		if kt + animationtimerunoff > currentplayeranimation.length:
+			currentplayeranimation.length = kt + animationtimerunoff
+			# Godot issue 124548. Refresh once after inserting the packet.
+			currentplayeranimationlibrary.animation_changed.emit(PlayerAnimation.assigned_animation)
 
-				#print(" Dinsertkey ")
-				if kt + animationtimerunoff > currentplayeranimation.length:
-					currentplayeranimation.length = kt + animationtimerunoff
-					currentplayeranimationlibrary.animation_changed.emit(PlayerAnimation.assigned_animation)
-						# due to bug https://github.com/godotengine/godot/issues/124548
 
 var Dframecount = 0
 var Dmaxarrivaldelay = 0

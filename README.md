@@ -125,9 +125,13 @@ Any remote players that are created are included with the same, but with the **P
 These are the scripts that interpret player motions locally, sends the data to a remote player where it is 
 unpacked and injected into an AnimationPlayer that animates the player. 
 
-A player must have an `AnimationPlayer` node called `PlayerAnimation` that lists all the tracks that are to be replicated across the network by calling the function `PlayerFrameLocal.recordthinnedanimation()`.  This has a lot of similarities to the `MultiplayerSyncronizer` type node which lists the properties that are to 
-be syncronized.  The difference here is that since an `AnimationPlayer` can interpolate between keyframes we do not need to transmit 
-everything about the player in each frame, and can thin out the values.
+Each player's `PlayerAnimation` defines the replicated properties in
+`playeral/trackstemplate`. The sender samples every track together at 30 Hz,
+including unchanged values. The receiver inserts all keys at the same timestamp
+and uses the template's interpolation settings. This keeps counter-rotating
+joints in sync. A 57-track humanoid costs about 390 kbit/s per recipient before
+transport overhead and voice. The sender and receiver retain animation history,
+so memory use also grows with session duration.
 
 The script attached to the LocalPlayer (the node containing the LocalPlayerFrame) must have at least the following functions:
 

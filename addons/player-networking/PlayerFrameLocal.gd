@@ -18,7 +18,9 @@ var Dcumulativebytes = 0
 var Dframebytesprev = 0
 
 var heartbeatfullframeseconds = 5.0
-var minframeseconds = 0.1
+var minframeseconds = 1.0 / 30.0
+var _next_sample_time := 0.0
+const _ROTATION_DOT_LIMIT := cos(deg_to_rad(2.0) * 0.5)
 var timestampprev = 0.0
 
 var bawaitingspawninfofromserver = false
@@ -49,8 +51,8 @@ func trackpropertysignificantlychanged(v, v0):
 	var ty = typeof(v)
 	assert (ty == typeof(v0))
 	if ty == TYPE_QUATERNION:
-		var dv = v0*v.inverse()
-		return (dv.w < 0.9994)  # 2 degrees
+		# Unit quaternions encode half the angle, and q and -q are equivalent.
+		return absf(v0.dot(v)) < _ROTATION_DOT_LIMIT
 	elif ty == TYPE_VECTOR3:
 		var dv = v0 - v
 		return (dv.length() > 0.002)
@@ -199,23 +201,32 @@ func waitforavatarsetup() -> void:
 	avatarsetuppending = true
 
 
+# Retain fractional frame time (e.g. at 72 Hz). Skip missed slots after a stall.
+func _sample_due(now: float) -> bool:
+	if minframeseconds <= 0.0:
+		return true
+	if now + 0.000001 < _next_sample_time:
+		return false
+	_next_sample_time += minframeseconds
+	if _next_sample_time <= now:
+		_next_sample_time = now + minframeseconds
+	return true
+
+
 func _process(delta):
 	get_parent().PF_processlocalavatarposition(delta)
 
-	var tstamp = Time.get_ticks_msec()*0.001
-	var dft = tstamp - timestampprev
-	if dft < minframeseconds:
+	var tstamp := Time.get_ticks_usec() * 0.000001
+	if not _sample_due(tstamp):
 		return
 	_send_avatar_setup(_getavatarconfiguration(true))
 	if avatarsetuppending:
 		return
 
-	var brecordalltracks = false
-	#if dft >= heartbeatfullframeseconds:
-	#	brecordalltracks = true
 	if currentrecordinganimation == null:
 		return
-	var vd = recordthinnedanimation(tstamp - currentrecordinganimationT0, brecordalltracks)
+	# All tracks share the same sample times, including compensating joint rotations.
+	var vd = recordthinnedanimation(tstamp - currentrecordinganimationT0, true)
 	if len(vd) == 0:
 		return
 		
