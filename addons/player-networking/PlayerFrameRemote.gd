@@ -14,54 +14,25 @@ var doppelgangerrectimeoffset = 0
 var doppelgangernextrec = null
 var NetworkGatewayForDoppelgangerReplay = null
 
-var PlayerAnimation : AnimationPlayer = null
-var currentplayeranimation : Animation = null
-var currentplayeranimationlibrary : AnimationLibrary = null
-var currentplayeranimationT0 = 0.0
-const animationtimerunoff = 5.0
 var avatarsetuprevision = -1
 
-func Dclearcachesig():
-	pass # print("Dclearcachesig ", Time.get_ticks_msec())
-func Dmixer_updated():
-	print("Dmixerupdated ", Time.get_ticks_msec())
+# Five seconds on the lag slider at 30 Hz, plus headroom for jitter.
+const _MAX_POSES := 256
+var _poses: Array[Dictionary] = []
+var _initial_pose: Variant
+var _configuration := {}
+var _latest_source := {}
+var _last_played_time := -INF
 
-func setupanimationtracks(vd):
-	PlayerAnimation = get_node_or_null("../PlayerAnimation")
-	if PlayerAnimation == null or not PlayerAnimation.is_class("AnimationMixer"):
-		printerr("PlayerScene must have PlayerAnimation:AnimationMixer")
-	currentplayeranimationlibrary = PlayerAnimation.get_animation_library("playeral")
-	if currentplayeranimationlibrary == null:
-		printerr("PlayerScene.PlayerAnimation must have animation library 'playeral'")
-	if not currentplayeranimationlibrary.resource_local_to_scene:  # Avoids crash, see below
-		printerr("PlayerScene.PlayerAnimation library 'playeral' must be local to scene")
-		assert (false)
-		
-	var templateanimation : Animation = currentplayeranimationlibrary.get_animation("trackstemplate")
-	if templateanimation == null:
-		printerr("PlayerScene.PlayerAnimation library 'playeral' must have 'trackstemplate' animation")
-	currentplayeranimation = templateanimation.duplicate()
-	currentplayeranimationT0 = vd[NCONSTANTS.CFI_TIMESTAMP]
-	currentplayeranimation.length = animationtimerunoff
-
-	for i in range(currentplayeranimation.get_track_count()):
-		currentplayeranimation.track_insert_key(i, 0, vd[NCONSTANTS.CFI_ANIMTRACKS + i])
-
-	#var animname = "anim%d" % networkID
-	var animname = "anim1"  # THIS CRASHES when 3 connections (2 animations same name)
-	# See https://github.com/godotengine/godot/issues/98565
-
-	currentplayeranimationlibrary.add_animation(animname, currentplayeranimation)
-	PlayerAnimation.play("playeral/"+animname)
-	PlayerAnimation.pause()
-	PlayerAnimation.caches_cleared.connect(Dclearcachesig)
-	PlayerAnimation.mixer_updated.connect(Dmixer_updated)
 
 func startupremoteplayer(avatardata):
 	get_parent().visible = false
 	avatarsetuprevision = int(avatardata.get("avatarsetuprevision", 0))
 	_applyavatarconfiguration(avatardata.get("avatarconfiguration", {}))
-	setupanimationtracks(avatardata["snapshottracks"])
+	var snapshot: Dictionary = avatardata.snapshotpose
+	_receive_pose(snapshot)
+	if not _poses.is_empty():
+		get_parent().PF_applypose(_poses[0].pose)
 
 
 func networkedavatarsetup(avatardata: Dictionary) -> void:
@@ -81,6 +52,7 @@ func networkedavatarsetup(avatardata: Dictionary) -> void:
 
 
 func _applyavatarconfiguration(configuration: Dictionary) -> void:
+	_configuration = configuration.duplicate(true)
 	if configuration.is_empty():
 		return
 	if not get_parent().has_method("PF_applyavatarconfiguration"):
@@ -90,36 +62,65 @@ func _applyavatarconfiguration(configuration: Dictionary) -> void:
 func findaudioplayer():
 	return get_parent().find_child("AudioStreamPlayer")
 
-static func Dsetnodepropertyvaluefortrack(anim: Animation, animparent: Node, i: int, v):
-	var nodepath = anim.track_get_path(i)
-	var tt = anim.track_get_type(i)
-	var noderesource = animparent.get_node_and_resource(nodepath)
-	var propertynames = { Animation.TYPE_POSITION_3D: &"position",
-			Animation.TYPE_ROTATION_3D: &"quaternion", Animation.TYPE_SCALE_3D: &"scale" }
-	if noderesource[0] == null:
-		var skelnode: Skeleton3D = animparent.get_node(NodePath(nodepath.get_concatenated_names()))
-		var j = skelnode.find_bone(nodepath.get_concatenated_subnames())
-		var setters = { Animation.TYPE_POSITION_3D: &"set_bone_pose_position",
-				Animation.TYPE_ROTATION_3D: &"set_bone_pose_rotation",
-				Animation.TYPE_SCALE_3D: &"set_bone_pose_scale" }
-		assert(setters.has(tt))
-		skelnode.call(setters[tt], j, v)
-		return
-	assert(noderesource[1] == null)
-	if tt == Animation.TYPE_VALUE:
-		noderesource[0].set_indexed(noderesource[2], v)
-		return
-	assert(noderesource[2] == ^"")
-	assert(propertynames.has(tt))
-	noderesource[0].set(propertynames[tt], v)
 
-func networkedavatarthinnedframedata(vd):
-		# we could make this tolerate out of order values
+func _receive_pose(frame: Dictionary) -> bool:
+	if typeof(frame.get("timestamp")) != TYPE_FLOAT or not is_finite(frame.timestamp) \
+			or typeof(frame.get("sequence")) != TYPE_INT or frame.get("data") == null:
+		return false
+	var time: float = frame.timestamp
+	if time <= _last_played_time:
+		return false
+	var index := _poses.size()
+	while index > 0 and _poses[index - 1].time > time:
+		index -= 1
+	if index > 0 and _poses[index - 1].time == time:
+		return false
+
+	var player := get_parent()
+	var pose: Variant = frame.data
+	if player.has_method("PF_decodepose"):
+		pose = player.PF_decodepose(pose)
+		if pose == null:
+			return false
+	# A recording may start between keyframes. Retain the latest complete source
+	# pose before any doppelganger placement, along with its original clock.
+	var source := {"timestamp": time, "sequence": frame.sequence, "data": pose}
+	if _latest_source.is_empty() or time > _latest_source.timestamp:
+		_latest_source = source
 	if logrecfile != null:
-		logrecfile.store_var({"t":Time.get_ticks_msec()*0.001, "vd":vd})
-	
-	vd[NCONSTANTS.CFI_TIMESTAMP_RECIEVED] = Time.get_ticks_msec()*0.001
-	var timestampoffset = vd[NCONSTANTS.CFI_TIMESTAMP_RECIEVED] - vd[NCONSTANTS.CFI_TIMESTAMP]
+		logrecfile.store_var({"t": Time.get_ticks_usec() * 0.000001, "pose": _record_packet(source)})
+	if _initial_pose == null:
+		_initial_pose = pose
+	if PlayerConnections != null and networkID == PlayerConnections.doppelganger_networkID \
+			and player.has_method("PF_doppelgangerpose"):
+		pose = player.PF_doppelgangerpose(pose, _initial_pose)
+	_poses.insert(index, {"time": time, "pose": pose})
+	if _poses.size() > _MAX_POSES:
+		_poses.pop_front()
+	return true
+
+
+func _record_packet(source: Dictionary) -> Dictionary:
+	# The receiver has its own encoder. Never rely on a baseline that predates the log.
+	var packet := source.duplicate()
+	if get_parent().has_method("PF_encodepose"):
+		packet.data = get_parent().PF_encodepose(source.data, true)
+	return packet
+
+
+func _recording_setup() -> Dictionary:
+	return {
+		"avatarsceneresource": get_parent().scene_file_path,
+		"avatarsetuprevision": avatarsetuprevision,
+		"avatarconfiguration": _configuration,
+		"snapshotpose": _record_packet(_latest_source),
+	}
+
+
+func networkedavatarpose(frame: Dictionary) -> void:
+	if not _receive_pose(frame):
+		return
+	var timestampoffset: float = Time.get_ticks_usec() * 0.000001 - frame.timestamp
 	var peer_timing: Dictionary = PlayerConnections.get_peer_timing(networkID) \
 			if PlayerConnections != null else {}
 	if not peer_timing.is_empty():
@@ -133,21 +134,24 @@ func networkedavatarthinnedframedata(vd):
 		mintimestampoffset = timestampoffset
 		print("new mintimeoffset ", timestampoffset)
 		initialframestate = 1
-	vd[NCONSTANTS.CFI_ARRIVALDELAY] = vd[NCONSTANTS.CFI_TIMESTAMP_RECIEVED] - mintimestampoffset - vd[NCONSTANTS.CFI_TIMESTAMPPREV]
-
-	if currentplayeranimation != null:
-		var kt: float = vd[NCONSTANTS.CFI_TIMESTAMP] - currentplayeranimationT0
-		for k in vd:
-			if k >= NCONSTANTS.CFI_ANIMTRACKS:
-				currentplayeranimation.track_insert_key(k - NCONSTANTS.CFI_ANIMTRACKS, kt, vd[k])
-		if kt + animationtimerunoff > currentplayeranimation.length:
-			currentplayeranimation.length = kt + animationtimerunoff
-			# Godot issue 124548. Refresh once after inserting the packet.
-			currentplayeranimationlibrary.animation_changed.emit(PlayerAnimation.assigned_animation)
 
 
-var Dframecount = 0
-var Dmaxarrivaldelay = 0
+func _play_pose(time: float) -> void:
+	if _poses.is_empty():
+		return
+	# Clock refinements and lag increases can pause playback, never rewind it.
+	time = maxf(time, _last_played_time)
+	_last_played_time = minf(time, _poses.back().time)
+	while _poses.size() > 1 and _poses[1].time <= time:
+		_poses.pop_front()
+	var a := _poses[0]
+	var player := get_parent()
+	if _poses.size() == 1 or time <= a.time:
+		player.PF_applypose(a.pose)
+	else:
+		var b := _poses[1]
+		var t: float = (time - a.time) / (b.time - a.time)
+		player.PF_applypose(player.PF_interpolatepose(a.pose, b.pose, t))
 
 
 static func timeline_offset_seconds(arrival_offset_seconds: float,
@@ -158,32 +162,33 @@ static func timeline_offset_seconds(arrival_offset_seconds: float,
 
 
 func _process(delta):
-	var Ttime = Time.get_ticks_msec()*0.001
-	if doppelgangerrecfile != null and doppelgangernextrec != null:
-		if doppelgangerrectimeoffset + Ttime > doppelgangernextrec.t:
-			if doppelgangernextrec.has("vd"):
-				networkedavatarthinnedframedata(doppelgangernextrec["vd"])
-				doppelgangernextrec = doppelgangerrecfile.get_var()
-			elif doppelgangernextrec.has("as"):
-				var setupdata: Dictionary = doppelgangernextrec["as"]
-				doppelgangernextrec = doppelgangerrecfile.get_var()
-				PlayerConnections.applyremoteavatarsetup(
-					setupdata, networkID, get_parent().get_name()
-				)
-				return
-			elif doppelgangernextrec.has("au"):
-				$TwoVoipSpeaker.incomingaudiopacket(doppelgangernextrec["au"])
-				doppelgangernextrec = doppelgangerrecfile.get_var()
-			else:
-				assert (doppelgangernextrec.has("END"))
-				doppelgangernextrec = null
-				NetworkGatewayForDoppelgangerReplay.DoppelgangerPanel.get_node("hbox/VBox_enable/DoppelgangerEnable").button_pressed = false
-				
-	if currentplayeranimation != null:
-		var t = Ttime - mintimestampoffset - laglatency
-		var kt = t - currentplayeranimationT0
-		#if kt < 10:
-		PlayerAnimation.seek(kt, true)
+	var Ttime := Time.get_ticks_usec() * 0.000001
+	while doppelgangernextrec != null and doppelgangerrectimeoffset + Ttime >= doppelgangernextrec.t:
+		if doppelgangernextrec.has("pose"):
+			networkedavatarpose(doppelgangernextrec.pose)
+			doppelgangernextrec = doppelgangerrecfile.get_var()
+		elif doppelgangernextrec.has("as"):
+			var setupdata: Dictionary = doppelgangernextrec["as"]
+			doppelgangernextrec = doppelgangerrecfile.get_var()
+			PlayerConnections.applyremoteavatarsetup(
+				setupdata, networkID, get_parent().get_name()
+			)
+			return
+		elif doppelgangernextrec.has("au"):
+			incomingaudiopacket(doppelgangernextrec["au"])
+			doppelgangernextrec = doppelgangerrecfile.get_var()
+		else:
+			# Let the queue play its last frames before removing the replay player.
+			if Ttime + doppelgangerrectimeoffset < doppelgangernextrec.t + laglatency:
+				break
+			assert (doppelgangernextrec.has("END"))
+			doppelgangernextrec = null
+			NetworkGatewayForDoppelgangerReplay.DoppelgangerPanel.get_node("hbox/VBox_enable/DoppelgangerEnable").button_pressed = false
+			return
+
+	if initialframestate != 0:
+		_play_pose(Ttime - mintimestampoffset - laglatency)
+
 
 func incomingaudiopacket(packet):
 	if logrecfile != null:

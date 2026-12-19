@@ -234,13 +234,18 @@ func _on_Doppelganger_toggled(button_pressed):
 		if rlogrecfile == null:
 			LocalPlayerFrame.NetworkGatewayForDoppelganger = NetworkGateway
 			var avatardata = LocalPlayerFrame.datafornewconnectedplayer(true)
-			var doppelnetoffset = DoppelgangerPanel.getnetoffset()
 			var doppelgangerdelay = NetworkGateway.getrandomdoppelgangerdelay(true)
 			await get_tree().create_timer(doppelgangerdelay*0.001).timeout
 			LocalPlayerFrame.doppelgangernode = createnewremoteplayernode(avatardata, doppelganger_networkID, "Doppelganger")
+			# Other peers may have advanced the encoder during the simulated delay.
+			LocalPlayerFrame._force_keyframe = true
 		else:
 			var avatardata = rlogrecfile.get_var()
-			avatardata["labeltext"] = "logrec"
+			if not avatardata is Dictionary or not avatardata.has("snapshotpose"):
+				push_warning("Choose a pose recording made with this workbench version")
+				DoppelgangerPanel.seteditable(true)
+				DoppelgangerPanel.get_node("hbox/VBox_enable/DoppelgangerEnable").set_pressed_no_signal(false)
+				return
 			LocalPlayerFrame.doppelgangernode = createnewremoteplayernode(avatardata, doppelganger_networkID, "Logrecreplay")
 			var df = LocalPlayerFrame.doppelgangernode.get_node("PlayerFrame")
 			df.doppelgangerrecfile = rlogrecfile
@@ -256,9 +261,6 @@ func _on_Doppelganger_toggled(button_pressed):
 			df.doppelgangerrecfile = null
 			df.doppelgangernextrec = null
 			df.NetworkGatewayForDoppelgangerReplay = null
-			#var a = pf.doppelgangernode.get_node("PlayerAnimation").get_animation("playeral/playanim1")
-			#ResourceSaver.save(a, "user://saveanimation.res")
-
 		removeremoteplayer(LocalPlayerFrame.doppelgangernode.get_name())
 		LocalPlayerFrame.doppelgangernode = null
 		LocalPlayerFrame.NetworkGatewayForDoppelganger = null
@@ -293,13 +295,13 @@ func spawninfoforclientprocessed():
 
 
 @rpc("any_peer", "call_remote", "reliable", 0)
-func RPC_networkedavatarthinnedframedata(vd):
+func RPC_networkedavatarpose(frame: Dictionary):
 	var rpcsenderid = multiplayer.get_remote_sender_id()
 	if uninitialized_peerconnections.has(rpcsenderid) or (premature_peerconnections != null and premature_peerconnections.has(rpcsenderid)): 
 		return
 	var remoteplayernodename = playernamefromnetworkid(rpcsenderid)
 	var remoteplayer = PlayersNode.get_node(remoteplayernodename)
-	remoteplayer.get_node("PlayerFrame").networkedavatarthinnedframedata(vd)
+	remoteplayer.get_node("PlayerFrame").networkedavatarpose(frame)
 
 @rpc("any_peer", "call_remote", "unreliable", 0) 
 func RPC_incomingaudiopacket(packet):
@@ -385,6 +387,8 @@ func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
 		new_frame.doppelgangerrectimeoffset = replay_state["offset"]
 		new_frame.NetworkGatewayForDoppelgangerReplay = replay_state["gateway"]
 		new_frame.logrecfile = replay_state["record"]
+		if new_frame.logrecfile != null:
+			playerbeingrecorded = remoteplayer
 	if remote_network_id == doppelganger_networkID and LocalPlayerFrame != null:
 		LocalPlayerFrame.doppelgangernode = remoteplayer
 	updateplayerlist()
@@ -419,6 +423,8 @@ func replace_local_avatar(avatar_scene_resource: String) -> Node:
 	new_frame.networkID = frame_state["network_id"]
 	new_frame.bawaitingspawninfofromserver = frame_state["awaiting_spawn"]
 	new_frame.logrecfile = frame_state["record"]
+	if new_frame.logrecfile != null:
+		playerbeingrecorded = new_player
 	new_frame.doppelgangernode = frame_state["doppelganger"]
 	new_frame.NetworkGatewayForDoppelganger = frame_state["doppelganger_gateway"]
 	new_frame.waitforavatarsetup()
@@ -474,12 +480,10 @@ func _on_log_rec_toggled(toggled_on):
 		print("logging to: ", logrecfile.get_path_absolute())
 		
 		var pf = playerbeingrecorded.get_node("PlayerFrame")
-		if not pf.has_method("datafornewconnectedplayer"):
-			pf = LocalPlayerFrame
-		var avatardata = pf.datafornewconnectedplayer(false)
+		var avatardata = pf.datafornewconnectedplayer(false) if pf == LocalPlayerFrame else pf._recording_setup()
 		avatardata["t"] = Time.get_ticks_msec()*0.001
 		logrecfile.store_var(avatardata)
-		playerbeingrecorded.get_node("PlayerFrame").logrecfile = logrecfile
+		pf.logrecfile = logrecfile
 	else:
 		if playerbeingrecorded != null:
 			var pf = playerbeingrecorded.get_node("PlayerFrame")

@@ -76,7 +76,7 @@ default WebRTC gateway.  This lets you talk to other players and see them move a
 ![image](https://github.com/user-attachments/assets/190e8908-c553-4a67-bdcf-e296a033a6aa)
 
 The lettered cards (make more with \[New Card\]) are synchronized by the `MultiplayerSpawner` and `MultiplayerSynchronizer`
-nodes.  As you can see, they are out of sync with the players, who are moved by the Animation system.
+nodes.  As you can see, they are out of sync with the players, whose motion follows the pose playback clock.
 
 Signalling is all done through the the public broker connected to [test.mosquitto.org](http://test.mosquitto.org/) and you can sniff out all the signals if you run the command:
 
@@ -117,67 +117,93 @@ an even higher level multiplayer interface that can be dropped into any game wit
 
 ### Players
 
-By default it uses the path `/root/Main/Players` as the node that keeps the players together, and considers the first node in there 
-as the **LocalPlayer**.
+The first child of the configured players node is the local player. Each peer
+instantiates the same player scene and adds a child named `PlayerFrame` with
+either `PlayerFrameLocal.gd` or `PlayerFrameRemote.gd`. The player scene owns
+its pose. A pointer needs just three motion methods.
 
-The LocalPlayer gets a **PlayerFrame** node the the **PlayerFrameLocal.gd** script associated to it.  
-Any remote players that are created are included with the same, but with the **PlayerFrameRemote.gd** script attached to it.
-These are the scripts that interpret player motions locally, sends the data to a remote player where it is 
-unpacked and injected into an AnimationPlayer that animates the player. 
+```gdscript
+func PF_capturepose() -> Vector2:
+    return position
 
-Each player's `PlayerAnimation` defines the replicated properties in
-`playeral/trackstemplate`. The sender samples every track together at 30 Hz,
-including unchanged values. The receiver inserts all keys at the same timestamp
-and uses the template's interpolation settings. This keeps counter-rotating
-joints in sync. A 57-track humanoid costs about 390 kbit/s per recipient before
-transport overhead and voice. The sender and receiver retain animation history,
-so memory use also grows with session duration.
+func PF_interpolatepose(a: Vector2, b: Vector2, t: float) -> Vector2:
+    return a.lerp(b, t)
 
-The script attached to the LocalPlayer (the node containing the LocalPlayerFrame) must have at least the following functions:
+func PF_applypose(pose: Vector2) -> void:
+    position = pose
+```
 
-* **PF_initlocalplayer()**: Called at startup on the LocalPlayer from `PlayerConnections._ready()`
+Return a fresh, complete snapshot and treat queued values as immutable.
+The [workbench player](controlplayer.gd) uses a dictionary. It interpolates
+position and microphone level linearly, and steps visibility at the next sample.
+The optional `PF_doppelgangerpose(pose, initial_pose)` returns a transformed
+copy of a decoded pose. The first snapshot stays available for fixed placement.
 
-* **PF_spawninfo_fornewplayer**: Called by `PlayerConnections._peer_connected()` on the server
+The sender samples at 30 Hz and sends `{timestamp, sequence, data}` on the
+reliable `RPC_networkedavatarpose` channel. The timestamp is in sender seconds.
+Sequence numbers count captures including private snapshots, so gaps are normal.
+Each receiver keeps up to 256 complete poses ordered by timestamp. Playback
+uses the TwoVoIP peer offset when available, otherwise the minimum observed
+arrival offset, and the existing lag slider (200 ms by default). It holds an
+endpoint when a neighbour is missing, ignores duplicates and played history,
+and discards old poses as playback advances.
 
-* **PF_spawninfo_receivedfromserver()**: Called by `PlayerConnections.RPC_spawninfoforclientfromserver()` to set the position of the remote player before joining the server (for management of spawn points).
+#### Optional codec pair
 
-* **PF_processlocalavatarposition(delta)**: Called by `PlayerFrameLocal._process()` to ensure that the local player's position can be processed as soon as it is updated.
+Without a codec, `data` is the pose itself. Use values Godot can serialise
+without objects. Both example scenes use this uncompressed path.
 
-* **PF_getavatarconfiguration(only_if_updated)**: Return a complete snapshot
-  dictionary of persistent avatar values such as display name, scale and
-  fitted bone offsets. With true, return null when unchanged and consume
-  pending changes only when returning a snapshot. The first poll after
-  avatar replacement must publish the initial configuration when ready.
-  With false, return a snapshot for a join, recording or forced resend
-  without clearing any pending broadcast. Scene identity and ordering live
-  on the enclosing setup record. Upgrade both peers together when changing
-  track layouts. Old animation recordings require matching scene versions.
+- `PF_encodepose(pose, force_keyframe := false)` returns a serialisable payload.
+  A true flag requires a self-contained packet. Joining peers and recordings
+  get one in `snapshotpose`. The next broadcast also seeds all receivers.
+- `PF_decodepose(packet)` returns a complete pose or null to skip an undecodable
+  sample. The argument is the payload alone. Keep any baseline identifiers in
+  that payload and codec state on each player instance. The simulated link
+  can drop or reorder packets before decoding. A remote recording uses the
+  receiving player's encoder to write independent frames.
 
-* **PF_applyavatarconfiguration(configuration)**: Applies that configuration
-  to a newly created or already-running remote avatar before animation data is
-  consumed.
+#### Lifecycle and configuration
 
-* **PF_setspeakingvolume(v)**: Called by `RecordingFeature.process()` to give some indication of voice activity.  In the future this might be a set of visemes.
+- `PF_initlocalplayer()` initialises the local player.
+- `PF_spawninfo_fornewplayer()` supplies spawn data on the server.
+  `PF_spawninfo_receivedfromserver(sfd, PlayerConnection)` applies it on the
+  client and calls `PlayerConnection.spawninfoforclientprocessed()`.
+- `PF_processlocalavatarposition(delta)` updates local input every render frame.
+- `PF_getavatarconfiguration(only_if_updated)` returns persistent properties.
+  With true, consume a pending change or return null. With false, return a
+  full snapshot without clearing pending changes.
+- `PF_applyavatarconfiguration(configuration)` applies the persistent snapshot
+  at startup and when a newer revision arrives.
 
-* **PF_changethinnedframedatafordoppelganger(vd, doppelnetoffset)**: Called by `PlayerFrameLocal._process()` with the current position of the the player so it can be transformed so that the doppelganger can be seen and not be coinciding with the player.
+A reliable setup includes the scene path, configuration, revision and initial
+pose packet. A name change preserves the active queue. Changing the scene via
+`PlayerConnections.replace_local_avatar(scene_path)` starts a new queue.
+The replacement must publish its configuration before motion resumes.
+`PlayerFrameLocal.resendavatarsetup()` forces a fresh setup.
 
-* **PlayerAnimation**: Not a function, but a child node of type `AnimationPlayer` containing tracks that reference the parameters that are to be shared across the network to animate the remote player instance.
+**Migration.** Upgrade both peers together. Remove the replication
+`PlayerAnimation` and implement the three pose methods. Replace track-indexed
+spawn fields with player-defined data. The demo uses `position`. Old peers and
+track recordings require the previous workbench revision `a415d51`.
 
-By default the **LocalPlayer** and **RemotePlayer** instances of the same scene whose file reference is `avatarsceneresource`.  They differ by having a **PlayerFrameLocal** or **PlayerFrameRemote** added as a child.
+#### Testing
 
-An avatar setup is one reliable record containing `avatarsceneresource`, the
-avatar configuration, a current animation snapshot, and an ordering revision.
-Changing only scale or dimensions reapplies the configuration to the existing
-remote scene. Changing `avatarsceneresource` replaces the remote scene and
-starts it from the setup snapshot. `PlayerFrameLocal.resendavatarsetup()` can
-force the same operation. The normal update loop polls once and reuses the
-result for all recipients. Recordings and doppelgangers use this same setup record.
+Run the acceptance scripts with a fresh user data directory. The replay test
+creates `user://logrec.dat` and refuses to overwrite an existing recording.
 
-Call `PlayerConnections.replace_local_avatar(scene_path)` to change the local
-avatar while connected. It retains the network identity, recording, and
-doppelganger state, and suppresses animation packets until the replacement
-avatar publishes its first complete configuration. That first setup causes
-every peer to replace its corresponding remote scene.
+```sh
+for test in tests/*acceptance.gd; do
+    XDG_DATA_HOME=$(mktemp -d) godot4 --headless --audio-driver Dummy --script "$test"
+done
+```
+
+For the loopback test, start the host and then the joining instance in separate
+terminals using the same unused UDP port.
+
+```sh
+godot4 --headless --audio-driver Dummy --script tests/pose_join.gd -- host 39164
+godot4 --headless --audio-driver Dummy --script tests/pose_join.gd -- join 39164
+```
 
 ### Audio
 

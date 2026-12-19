@@ -28,11 +28,10 @@ func PF_spawninfo_fornewplayer():
 					pos.y = player.position.y - 20
 					continue
 		break
-	var ipostrack = 0
-	return { NCONSTANTS.CFI_ANIMTRACKS+ipostrack: pos }
+	return { "position": pos }
 
 func PF_spawninfo_receivedfromserver(sfd, PlayerConnection):
-	position = sfd[NCONSTANTS.CFI_ANIMTRACKS+0]
+	position = sfd["position"]
 	PlayerConnection.spawninfoforclientprocessed()
 
 var mousedraggingplayer = true
@@ -65,9 +64,26 @@ func PF_getavatarconfiguration(only_if_updated: bool) -> Variant:
 func PF_applyavatarconfiguration(configuration: Dictionary) -> void:
 	$Label.text = configuration["playername"]
 
-static func PF_changethinnedframedatafordoppelganger(fd, doppelnetoffset):
-	fd[NCONSTANTS.CFI_TIMESTAMP] += doppelnetoffset
-	if fd.has(NCONSTANTS.CFI_TIMESTAMPPREV):
-		fd[NCONSTANTS.CFI_TIMESTAMPPREV] += doppelnetoffset
-	if fd.has(NCONSTANTS.CFI_ANIMTRACKS+0):
-		fd[NCONSTANTS.CFI_ANIMTRACKS+0].y = 339 - fd[NCONSTANTS.CFI_ANIMTRACKS+0].y
+
+func PF_capturepose() -> Dictionary:
+	return {"position": position, "volume": $SpeakingBar.scale.x, "visible": visible}
+
+
+func PF_interpolatepose(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
+	return {
+		"position": a.position.lerp(b.position, t),
+		"volume": lerpf(a.volume, b.volume, t),
+		"visible": a.visible if t < 1.0 else b.visible,
+	}
+
+
+func PF_applypose(pose: Dictionary) -> void:
+	position = pose.position
+	$SpeakingBar.scale.x = pose.volume
+	visible = pose.visible
+
+
+func PF_doppelgangerpose(pose: Dictionary, _initial_pose: Dictionary) -> Dictionary:
+	var mirrored := pose.duplicate()
+	mirrored.position.y = 339 - pose.position.y
+	return mirrored

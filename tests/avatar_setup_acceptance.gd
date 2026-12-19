@@ -14,6 +14,15 @@ class MockAvatar extends Node3D:
 	}
 	var applied_configurations: Array[Dictionary] = []
 
+	func PF_capturepose() -> Vector3:
+		return position
+
+	func PF_applypose(pose: Vector3) -> void:
+		position = pose
+
+	func PF_interpolatepose(a: Vector3, b: Vector3, t: float) -> Vector3:
+		return a.lerp(b, t)
+
 	var changed := true
 	var reads: Array[bool] = []
 
@@ -57,7 +66,7 @@ func _run() -> void:
 	_check(setup.has("avatarsceneresource"), "setup identifies the avatar scene")
 	_check(setup.has("avatarsetuprevision"), "setup has an ordering revision")
 	_check(setup.has("avatarconfiguration"), "setup contains fixed avatar dimensions")
-	_check(setup.has("snapshottracks"), "setup contains the current animation snapshot")
+	_check(setup.snapshotpose.data == local_avatar.position, "setup contains the current pose")
 	_check(setup.avatarconfiguration == local_avatar.configuration,
 			"setup preserves the avatar configuration")
 
@@ -119,16 +128,6 @@ func _run() -> void:
 func _make_avatar(avatar_name: String) -> MockAvatar:
 	var avatar := MockAvatar.new()
 	avatar.name = avatar_name
-	var animation_player := AnimationPlayer.new()
-	animation_player.name = "PlayerAnimation"
-	var library := AnimationLibrary.new()
-	library.resource_local_to_scene = true
-	var template := Animation.new()
-	template.add_track(Animation.TYPE_POSITION_3D)
-	template.track_set_path(0, NodePath("."))
-	library.add_animation(&"trackstemplate", template)
-	animation_player.add_animation_library(&"playeral", library)
-	avatar.add_child(animation_player)
 	return avatar
 
 
