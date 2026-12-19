@@ -116,8 +116,11 @@ func _process(delta):
 
 	var frame := _packet(Time.get_ticks_usec() * 0.000001, _force_keyframe)
 	_force_keyframe = false
+	var sent := false
 	if networkID >= 1:
-		PlayerConnections.rpc("RPC_networkedavatarpose", frame)
+		sent = PlayerConnections.rpc("RPC_networkedavatarpose", frame) == OK
+	if PlayerConnections != null and PlayerConnections.is_visible_in_tree():
+		PlayerConnections._pose_monitor._sample(frame, multiplayer.get_peers().size() if sent else 0)
 	if logrecfile != null:
 		logrecfile.store_var({"t": frame.timestamp, "pose": frame})
 

@@ -19,6 +19,7 @@ var RemotePlayers = [ ]
 var peerconnections_possiblymissingaudioheaders = [ ]
 
 @onready var PlayersNode = NetworkGateway.get_node_or_null(NetworkGateway.playersnodepath)
+@onready var _pose_monitor = $VBox/PoseMonitor
 @onready var PlayerList = $VBox/HBox/PlayerList
 
 var multiplayersignalsconnected = false
@@ -166,14 +167,17 @@ func _server_disconnected():
 		NetworkGateway.selectandtrigger_networkoption(NetworkGateway.NETWORK_OPTIONS.NETWORK_OFF)
 		
 func updateplayerlist():
-	var plp = PlayerList.get_item_text(PlayerList.selected).split(" ")[0].replace("*", "").replace("&", "")
+	var selected_id = PlayerList.get_item_metadata(PlayerList.selected) if PlayerList.selected >= 0 else null
 	PlayerList.clear()
-	PlayerList.selected = 0
 	for player in PlayersNode.get_children():
 		if player.has_node("PlayerFrame"):
 			PlayerList.add_item(("*" if player == LocalPlayer else "") + ("&" if player.get_node("PlayerFrame").networkID == 1 else "") + (player.playername() if player.has_method("playername") else player.get_name()))
-			if plp == player.get_name():
+			var id = player.get_node("PlayerFrame").networkID
+			PlayerList.set_item_metadata(PlayerList.item_count - 1, id)
+			if selected_id == id:
 				PlayerList.selected = PlayerList.get_item_count() - 1
+	if PlayerList.selected >= 0:
+		_on_PlayerList_item_selected(PlayerList.selected)
 
 func _peer_connected(id):
 	if premature_peerconnections != null:
@@ -303,6 +307,16 @@ func RPC_networkedavatarpose(frame: Dictionary):
 	var remoteplayer = PlayersNode.get_node(remoteplayernodename)
 	remoteplayer.get_node("PlayerFrame").networkedavatarpose(frame)
 
+# Echo the sender's monotonic time. Neither peer needs a clock offset for RTT.
+@rpc("any_peer", "call_remote", "unreliable", 0)
+func RPC_pose_probe(sent_usec: int, reply: bool) -> void:
+	var peer_id := multiplayer.get_remote_sender_id()
+	if reply:
+		_pose_monitor._reply(peer_id, sent_usec)
+	elif peer_id in multiplayer.get_peers():
+		rpc_id(peer_id, "RPC_pose_probe", sent_usec, true)
+
+
 @rpc("any_peer", "call_remote", "unreliable", 0) 
 func RPC_incomingaudiopacket(packet):
 	var rpcsenderid = multiplayer.get_remote_sender_id()
@@ -403,6 +417,7 @@ func replace_local_avatar(avatar_scene_resource: String) -> Node:
 	var player_name: String = old_player.get_name()
 	var frame_state := {
 		"network_id": old_frame.networkID,
+		"pose_interval": old_frame.minframeseconds,
 		"awaiting_spawn": old_frame.bawaitingspawninfofromserver,
 		"record": old_frame.logrecfile,
 		"doppelganger": old_frame.doppelgangernode,
@@ -420,6 +435,7 @@ func replace_local_avatar(avatar_scene_resource: String) -> Node:
 	var new_frame = new_player.get_node("PlayerFrame")
 	assert(new_frame.scene_file_path == PlayerFrameLocalScenePath)
 	new_frame.PlayerConnections = self
+	new_frame.minframeseconds = frame_state["pose_interval"]
 	new_frame.networkID = frame_state["network_id"]
 	new_frame.bawaitingspawninfofromserver = frame_state["awaiting_spawn"]
 	new_frame.logrecfile = frame_state["record"]
@@ -463,7 +479,7 @@ func removeremoteplayer(playernodename):
 
 func _on_PlayerList_item_selected(index):
 	var player = PlayersNode.get_child(index)
-	$VBox/HBox/PlayerLagSlider.value = 0.0 if player == LocalPlayer else player.get_node("PlayerFrame").laglatency
+	$VBox/HBox/PlayerLagSlider.set_value_no_signal(0.0 if player == LocalPlayer else player.get_node("PlayerFrame").laglatency)
 	
 func _on_PlayerLagSlider_value_changed(value):
 	var player = PlayersNode.get_child(PlayerList.selected)

@@ -139,14 +139,40 @@ position and microphone level linearly, and steps visibility at the next sample.
 The optional `PF_doppelgangerpose(pose, initial_pose)` returns a transformed
 copy of a decoded pose. The first snapshot stays available for fixed placement.
 
-The sender samples at 30 Hz and sends `{timestamp, sequence, data}` on the
+The sender defaults to 30 Hz and sends `{timestamp, sequence, data}` on the
 reliable `RPC_networkedavatarpose` channel. The timestamp is in sender seconds.
 Sequence numbers count captures including private snapshots, so gaps are normal.
-Each receiver keeps up to 256 complete poses ordered by timestamp. Playback
+Each receiver keeps up to 384 complete poses ordered by timestamp. Playback
 uses the TwoVoIP peer offset when available, otherwise the minimum observed
 arrival offset, and the existing lag slider (200 ms by default). It holds an
 endpoint when a neighbour is missing, ignores duplicates and played history,
 and discards old poses as playback advances.
+
+#### Manual pose measurements
+
+Open the network panel and drag **Local pose rate** between 5 and 60 Hz.
+The slider changes the sender for all peers and the live doppelganger. It
+leaves voice and the playback delay alone. There is no automatic rate control.
+
+Enable the doppelganger and select it under **Players** to compare motion
+at different rates without a second machine. Start with zero simulated loss
+and jitter, then change one variable at a time. The doppelganger passes
+through the same codec and interpolation as a remote player.
+
+- **Local** measures samples per second, average serialised bytes per pose and
+  payload kbit/s for one stream over roughly one second. It includes samples
+  generated for recording or the doppelganger. With no active stream it reads zero.
+- **TX** estimates total outgoing pose payload across network recipients.
+  It excludes the doppelganger, recording, audio, setup, probes, protocol
+  overhead and retransmissions.
+- **RX** counts accepted poses from the selected player per second.
+  **Headroom** is the latest pose time minus the playback time. A negative
+  value means the player is holding the last pose.
+- **RTT** measures an unreliable application echo every second while the panel
+  is visible and a network peer is selected. It includes frame scheduling.
+  Update both peers for the new RPC. **RTC queue** sums outgoing buffered bytes
+  across the selected direct WebRTC peer's data channels. An empty queue
+  does not establish available bandwidth. A dash means unavailable.
 
 #### Optional codec pair
 

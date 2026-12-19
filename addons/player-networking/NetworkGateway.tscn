@@ -1,5 +1,6 @@
 [gd_scene format=3 uid="uid://cfmoahalri06d"]
 
+[ext_resource type="Script" path="res://addons/player-networking/pose_monitor.gd" id="18_pose"]
 [ext_resource type="Script" uid="uid://dk1cdf7oaqcxu" path="res://addons/player-networking/NetworkGateway.gd" id="1"]
 [ext_resource type="Script" uid="uid://ddfg67ye8bg6s" path="res://addons/player-networking/Enetmultiplayerserver.gd" id="3"]
 [ext_resource type="Script" uid="uid://dusyya86gk3yn" path="res://addons/player-networking/PlayerConnections.gd" id="4"]
@@ -537,6 +538,48 @@ text = "LogAud
 [node name="VSeparator" type="VSeparator" parent="VBox/PlayerConnections/VBox/HBox" unique_id=1512715158]
 visibility_layer = 0
 layout_mode = 2
+
+[node name="PoseMonitor" type="VBoxContainer" parent="VBox/PlayerConnections/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 1
+script = ExtResource("18_pose")
+
+[node name="Rate" type="HBoxContainer" parent="VBox/PlayerConnections/VBox/PoseMonitor"]
+layout_mode = 2
+
+[node name="Caption" type="Label" parent="VBox/PlayerConnections/VBox/PoseMonitor/Rate"]
+layout_mode = 2
+text = "Local pose rate"
+
+[node name="Slider" type="HSlider" parent="VBox/PlayerConnections/VBox/PoseMonitor/Rate"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+tooltip_text = "Sets the local pose sampling rate for every recipient. Voice and playback delay are unchanged."
+min_value = 5.0
+max_value = 60.0
+step = 1.0
+value = 30.0
+
+[node name="Target" type="Label" parent="VBox/PlayerConnections/VBox/PoseMonitor/Rate"]
+custom_minimum_size = Vector2(56, 0)
+layout_mode = 2
+text = "30 Hz"
+horizontal_alignment = 2
+
+[node name="Outgoing" type="Label" parent="VBox/PlayerConnections/VBox/PoseMonitor"]
+layout_mode = 2
+mouse_filter = 1
+tooltip_text = "Local samples include the doppelganger and recording. TX estimates total pose payload across network peers, excluding headers, retransmissions and voice."
+theme_override_font_sizes/font_size = 14
+text = "Measuring local pose stream…"
+
+[node name="Incoming" type="Label" parent="VBox/PlayerConnections/VBox/PoseMonitor"]
+layout_mode = 2
+mouse_filter = 1
+tooltip_text = "Select a player above. Headroom is the newest pose time minus playback time. Negative means holding the last pose. RTT uses an unreliable echo. RTC queue sums outgoing WebRTC channels."
+theme_override_font_sizes/font_size = 14
+text = "Select a peer or doppelganger for playback measurements"
 
 [node name="RecordingFeature" type="HBoxContainer" parent="VBox/PlayerConnections/VBox" unique_id=1064492393]
 layout_mode = 2

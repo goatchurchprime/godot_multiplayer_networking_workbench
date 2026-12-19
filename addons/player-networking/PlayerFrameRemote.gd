@@ -16,8 +16,10 @@ var NetworkGatewayForDoppelgangerReplay = null
 
 var avatarsetuprevision = -1
 
-# Five seconds on the lag slider at 30 Hz, plus headroom for jitter.
-const _MAX_POSES := 256
+# Five seconds on the lag slider at 60 Hz, plus headroom for jitter.
+const _MAX_POSES := 384
+var _received_count := 0
+var _headroom_ms := 0.0
 var _poses: Array[Dictionary] = []
 var _initial_pose: Variant
 var _configuration := {}
@@ -120,6 +122,7 @@ func _recording_setup() -> Dictionary:
 func networkedavatarpose(frame: Dictionary) -> void:
 	if not _receive_pose(frame):
 		return
+	_received_count += 1
 	var timestampoffset: float = Time.get_ticks_usec() * 0.000001 - frame.timestamp
 	var peer_timing: Dictionary = PlayerConnections.get_peer_timing(networkID) \
 			if PlayerConnections != null else {}
@@ -141,6 +144,7 @@ func _play_pose(time: float) -> void:
 		return
 	# Clock refinements and lag increases can pause playback, never rewind it.
 	time = maxf(time, _last_played_time)
+	_headroom_ms = (_poses.back().time - time) * 1000.0
 	_last_played_time = minf(time, _poses.back().time)
 	while _poses.size() > 1 and _poses[1].time <= time:
 		_poses.pop_front()

@@ -53,18 +53,33 @@ func _run() -> void:
 	var header: Dictionary = other.get_node("PlayerFrame")._recording_setup()
 	if header.avatarconfiguration.playername != name_on_join or header.snapshotpose.data.position != other.position:
 		return _fail("Remote recording header does not match sender")
+	gateway.show()
+	pc.PlayerList.select(other.get_index())
+	pc._on_PlayerList_item_selected(other.get_index())
+	var monitor: Node = pc._pose_monitor
+	monitor.get_node("Rate/Slider").value = 15 if host else 25
 	await create_timer(0.3).timeout
 	var target := Vector2(321, 100) if host else Vector2(123, 150)
 	local.position = target
 	local.get_node("Label").text += "2"
 	frame.datafornewconnectedplayer(false)
-	await create_timer(0.85).timeout
+	await create_timer(2.1).timeout
 	if other.position != (Vector2(123, 150) if host else Vector2(321, 100)):
 		return _fail("Wrong remote position " + str(other.position))
 	if frame.doppelgangernode.position != Vector2(target.x, 339 - target.y):
 		return _fail("Wrong live mirror position")
 	if other.playername() != name_on_join + "2" or frame.doppelgangernode.playername() != local.playername():
 		return _fail("Configuration change lost")
+	print(monitor.get_node("Outgoing").text, " / ", monitor.get_node("Incoming").text)
+	if monitor._last_reply == 0 or monitor._rtt_ms <= 0:
+		return _fail("Missing round trip")
+	if absf(monitor._incoming_hz.to_float() - (25 if host else 15)) > 3.0:
+		return _fail("RX rate did not follow the other player's slider")
+	if monitor.get_node("Outgoing").text.contains("TX 0.0"):
+		return _fail("Missing transmitted payload")
+	gateway.hide()
+	if not monitor._pending.is_empty() or monitor._last_reply != 0:
+		return _fail("Hidden monitor retained a probe")
 	print("PASS ", args[0], " late join, live motion, rename and doppelganger")
 	await create_timer(0.6 if host else 0.1).timeout
 	peer.close()
