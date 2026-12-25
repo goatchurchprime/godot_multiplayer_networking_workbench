@@ -353,8 +353,23 @@ func RPC_networkedavatarsetup(avatardata: Dictionary):
 	applyremoteavatarsetup(avatardata, rpcsenderid, remoteplayernodename)
 
 
+# Resolve before comparing scene paths as well as before the first load.
+# A fallback can use the same pose stream without changing the sender's setup.
+func _resolved_setup(setup: Dictionary) -> Dictionary:
+	if not PlayersNode.has_method("resolve_remote_avatar_scene"):
+		return setup
+	var path: String = setup["avatarsceneresource"]
+	var resolved: String = PlayersNode.resolve_remote_avatar_scene(path)
+	if resolved == path:
+		return setup
+	var local := setup.duplicate()
+	local["avatarsceneresource"] = resolved
+	return local
+
+
 func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
 		playernodename: String) -> Node:
+	avatardata = _resolved_setup(avatardata)
 	var remoteplayer = PlayersNode.get_node_or_null(playernodename)
 	if remoteplayer != null \
 			and remoteplayer.scene_file_path == avatardata.get("avatarsceneresource", ""):
@@ -385,7 +400,7 @@ func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
 		PlayersNode.remove_child(remoteplayer)
 		remoteplayer.queue_free()
 
-	remoteplayer = createnewremoteplayernode(
+	remoteplayer = _create_resolved_player(
 		avatardata, remote_network_id, playernodename
 	)
 	if remote_network_id >= 1:
@@ -451,6 +466,10 @@ func replace_local_avatar(avatar_scene_resource: String) -> Node:
 	return new_player
 	
 func createnewremoteplayernode(avatardata, networkID, playernodename):
+	return _create_resolved_player(_resolved_setup(avatardata), networkID, playernodename)
+
+
+func _create_resolved_player(avatardata, networkID, playernodename):
 	assert (not PlayersNode.has_node(playernodename))
 	var remoteplayer = load(avatardata["avatarsceneresource"]).instantiate()
 	if not remoteplayer.has_node("PlayerFrame"):

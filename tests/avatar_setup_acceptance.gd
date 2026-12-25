@@ -5,6 +5,11 @@ const PlayerFrameRemote = preload("res://addons/player-networking/PlayerFrameRem
 const PlayerConnections = preload("res://addons/player-networking/PlayerConnections.gd")
 
 
+class ResolvingPlayers extends Node:
+	func resolve_remote_avatar_scene(path: String) -> String:
+		return "fallback" if path == "missing" else path
+
+
 class MockAvatar extends Node3D:
 	var configuration := {
 		"schema_version": 1,
@@ -50,6 +55,17 @@ func _init() -> void:
 
 func _run() -> void:
 	_check(PlayerConnections != null, "PlayerConnections API parses")
+	var pc := PlayerConnections.new()
+	var setup_probe := {"avatarsceneresource": "missing", "snapshotpose": {"sequence": 3}}
+	pc.PlayersNode = Node.new()
+	_check(pc._resolved_setup(setup_probe) == setup_probe, "unchanged without a resolver")
+	pc.PlayersNode.free()
+	pc.PlayersNode = ResolvingPlayers.new()
+	var resolved := pc._resolved_setup(setup_probe)
+	_check(resolved.avatarsceneresource == "fallback" and setup_probe.avatarsceneresource == "missing"
+			and resolved.snapshotpose == setup_probe.snapshotpose, "resolve locally without mutating setup")
+	pc.PlayersNode.free()
+	pc.free()
 	var local_avatar := _make_avatar("LocalAvatar")
 	root.add_child(local_avatar)
 	var local_frame := PlayerFrameLocal.new()

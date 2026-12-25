@@ -207,6 +207,13 @@ pose packet. A name change preserves the active queue. Changing the scene via
 The replacement must publish its configuration before motion resumes.
 `PlayerFrameLocal.resendavatarsetup()` forces a fresh setup.
 
+The players container may implement `resolve_remote_avatar_scene(path: String) -> String`.
+It returns the local scene path for an incoming avatar before creation or
+replacement. Without it the advertised path is used unchanged. The selected
+scene must understand the incoming setup and pose format. Resolution is local
+and synchronous, and leaves the sender's dictionary intact.
+
+
 **Migration.** Upgrade both peers together. Remove the replication
 `PlayerAnimation` and implement the three pose methods. Replace track-indexed
 spawn fields with player-defined data. The demo uses `position`. Old peers and
