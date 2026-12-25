@@ -367,14 +367,42 @@ func _resolved_setup(setup: Dictionary) -> Dictionary:
 	return local
 
 
+# The frame owns the pending setup, so disconnecting or replacing that
+# instance automatically drops it. Never retain replay or mirror frames.
+func _remember_fallback(frame: Node, advertised: Dictionary, resolved: Dictionary) -> void:
+	if frame.networkID < 1:
+		return
+	if advertised.avatarsceneresource != resolved.avatarsceneresource:
+		frame._fallback_setup = advertised.duplicate()
+	else:
+		frame._fallback_setup = {}
+
+
+func retry_remote_avatar_scene(path: String) -> void:
+	# Replacement changes RemotePlayers. One download may satisfy several peers.
+	for player in RemotePlayers.duplicate():
+		if not is_instance_valid(player) or not RemotePlayers.has(player):
+			continue
+		var frame := (player as Node).get_node("PlayerFrame")
+		var pending: Dictionary = frame._fallback_setup
+		if pending.is_empty() or pending.avatarsceneresource != path:
+			continue
+		applyremoteavatarsetup(pending, frame.networkID, player.name)
+
+
 func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
 		playernodename: String) -> Node:
+	var advertised := avatardata
 	avatardata = _resolved_setup(avatardata)
 	var remoteplayer = PlayersNode.get_node_or_null(playernodename)
 	if remoteplayer != null \
 			and remoteplayer.scene_file_path == avatardata.get("avatarsceneresource", ""):
 		var old_name = remoteplayer.playername() if remoteplayer.has_method("playername") else null
-		remoteplayer.get_node("PlayerFrame").networkedavatarsetup(avatardata)
+		var frame = remoteplayer.get_node("PlayerFrame")
+		var before: int = frame.avatarsetuprevision
+		frame.networkedavatarsetup(avatardata)
+		if frame.avatarsetuprevision > before:
+			_remember_fallback(frame, advertised, avatardata)
 		if old_name != null and remoteplayer.playername() != old_name:
 			updateplayerlist()
 		return remoteplayer
@@ -401,7 +429,7 @@ func applyremoteavatarsetup(avatardata: Dictionary, remote_network_id: int,
 		remoteplayer.queue_free()
 
 	remoteplayer = _create_resolved_player(
-		avatardata, remote_network_id, playernodename
+		avatardata, remote_network_id, playernodename, advertised
 	)
 	if remote_network_id >= 1:
 		remoteplayer.get_node("PlayerFrame").set_multiplayer_authority(
@@ -466,10 +494,10 @@ func replace_local_avatar(avatar_scene_resource: String) -> Node:
 	return new_player
 	
 func createnewremoteplayernode(avatardata, networkID, playernodename):
-	return _create_resolved_player(_resolved_setup(avatardata), networkID, playernodename)
+	return _create_resolved_player(_resolved_setup(avatardata), networkID, playernodename, avatardata)
 
 
-func _create_resolved_player(avatardata, networkID, playernodename):
+func _create_resolved_player(avatardata, networkID, playernodename, advertised):
 	assert (not PlayersNode.has_node(playernodename))
 	var remoteplayer = load(avatardata["avatarsceneresource"]).instantiate()
 	if not remoteplayer.has_node("PlayerFrame"):
@@ -480,6 +508,7 @@ func _create_resolved_player(avatardata, networkID, playernodename):
 	rpf.networkID = networkID
 	rpf.PlayerConnections = self
 	PlayersNode.add_child(remoteplayer)
+	_remember_fallback(rpf, advertised, avatardata)
 	rpf.startupremoteplayer(avatardata)
 	$VBox/RecordingFeature/TwoVoipMic.register_peer(
 			str(networkID), rpf.get_node("TwoVoipSpeaker"))

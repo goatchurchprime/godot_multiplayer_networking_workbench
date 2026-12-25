@@ -5,6 +5,13 @@ const PlayerFrameRemote = preload("res://addons/player-networking/PlayerFrameRem
 const PlayerConnections = preload("res://addons/player-networking/PlayerConnections.gd")
 
 
+class RetryProbe extends PlayerConnections:
+	var retries := []
+	func applyremoteavatarsetup(setup: Dictionary, peer_id: int, node_name: String) -> Node:
+		retries.append([peer_id, node_name, setup.snapshotpose.sequence])
+		return null
+
+
 class ResolvingPlayers extends Node:
 	func resolve_remote_avatar_scene(path: String) -> String:
 		return "fallback" if path == "missing" else path
@@ -55,7 +62,7 @@ func _init() -> void:
 
 func _run() -> void:
 	_check(PlayerConnections != null, "PlayerConnections API parses")
-	var pc := PlayerConnections.new()
+	var pc := RetryProbe.new()
 	var setup_probe := {"avatarsceneresource": "missing", "snapshotpose": {"sequence": 3}}
 	pc.PlayersNode = Node.new()
 	_check(pc._resolved_setup(setup_probe) == setup_probe, "unchanged without a resolver")
@@ -64,6 +71,27 @@ func _run() -> void:
 	var resolved := pc._resolved_setup(setup_probe)
 	_check(resolved.avatarsceneresource == "fallback" and setup_probe.avatarsceneresource == "missing"
 			and resolved.snapshotpose == setup_probe.snapshotpose, "resolve locally without mutating setup")
+	var fallback_frame := PlayerFrameRemote.new()
+	fallback_frame.networkID = 7
+	fallback_frame.name = "PlayerFrame"
+	var body := _make_avatar("Fallback")
+	body.add_child(fallback_frame)
+	root.add_child(body)
+	setup_probe.snapshotpose = {"timestamp": 1.0, "sequence": 3, "data": Vector3.ZERO}
+	pc._remember_fallback(fallback_frame, setup_probe, resolved)
+	fallback_frame._receive_pose({"timestamp": 3.0, "sequence": 5, "data": Vector3.RIGHT})
+	fallback_frame._receive_pose({"timestamp": 2.0, "sequence": 4, "data": Vector3.UP})
+	_check(fallback_frame._fallback_setup.snapshotpose.sequence == 5 and setup_probe.snapshotpose.sequence == 3,
+			"fallback keeps the newest packet without overwriting advertised data")
+	pc.RemotePlayers.append(body)
+	pc.retry_remote_avatar_scene("other")
+	pc.retry_remote_avatar_scene("missing")
+	pc.RemotePlayers.clear()
+	pc.retry_remote_avatar_scene("missing")
+	_check(pc.retries == [[7, "Fallback", 5]], "retry targets only live matching peers with latest pose")
+	pc._remember_fallback(fallback_frame, resolved, resolved)
+	_check(fallback_frame._fallback_setup.is_empty(), "switch to installed scene cancels retry")
+	body.free()
 	pc.PlayersNode.free()
 	pc.free()
 	var local_avatar := _make_avatar("LocalAvatar")

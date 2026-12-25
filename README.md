@@ -213,6 +213,14 @@ replacement. Without it the advertised path is used unchanged. The selected
 scene must understand the incoming setup and pose format. Resolution is local
 and synchronous, and leaves the sender's dictionary intact.
 
+After a scene becomes available, call `PlayerConnections.retry_remote_avatar_scene(path)`
+with the original advertised path. Only matching live fallback players are
+reconsidered. The workbench keeps one setup and the newest accepted raw pose
+for each fallback. The native scene must be able to decode that packet by
+itself. The existing replacement path rebinds voice and preserves authority.
+Changing the advertised scene or disconnecting cancels the pending retry.
+No download service or extra network message is required by the workbench.
+
 
 **Migration.** Upgrade both peers together. Remove the replication
 `PlayerAnimation` and implement the three pose methods. Replace track-indexed

@@ -24,6 +24,7 @@ var _poses: Array[Dictionary] = []
 var _initial_pose: Variant
 var _configuration := {}
 var _latest_source := {}
+var _fallback_setup := {}
 var _last_played_time := -INF
 
 
@@ -89,6 +90,10 @@ func _receive_pose(frame: Dictionary) -> bool:
 	var source := {"timestamp": time, "sequence": frame.sequence, "data": pose}
 	if _latest_source.is_empty() or time > _latest_source.timestamp:
 		_latest_source = source
+		# A fallback decoder may discard model-specific channels. Keep the
+		# newest accepted, independently decodable packet for scene promotion.
+		if not _fallback_setup.is_empty() and time > _fallback_setup.snapshotpose.timestamp:
+			_fallback_setup.snapshotpose = frame
 	if logrecfile != null:
 		logrecfile.store_var({"t": Time.get_ticks_usec() * 0.000001, "pose": _record_packet(source)})
 	if _initial_pose == null:
